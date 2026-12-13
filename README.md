@@ -73,13 +73,11 @@ CLI install/uninstall scripts are also available:
 
 ---
 
-## Verification / Checksums (`v0.2.0`)
+## Verification / VirusTotal (`v0.2.0`)
 
-- **`AZLB-v0.2.0-win64.zip`**: `20077F1236BA24532E2CDA389100E2A160C5E71A639C17A488696D8A872E0CF5`
-- **`AZLB-Installer.exe`**: `59FBBE033221DEFF5AF5E5C6B9B0C6EE9B8EA0405EABAEDC5E566965C7B045B7`
-- **`version.dll`**: `19512D6CF08DD3DDD14E9E49D9179F3914300335A8265E65F864CBA3BA8E0A8E`
-
-*(Previous `v0.1.1` VirusTotal reports: [AZLB-Installer.exe](https://www.virustotal.com/gui/file/9de4a6f501102b0d2882c666cc70dda3920a748e855c803f225bf428ea350eb3), [version.dll](https://www.virustotal.com/gui/file/3c3eb56b84b6a509270620f06f34dcb465255d9ad1a4ae3d24f5d993d2ff4208))*
+- **`AZLB-v0.2.0-win64.zip`** (`SHA-256: 20077F1236BA24532E2CDA389100E2A160C5E71A639C17A488696D8A872E0CF5`) — [VirusTotal Report](https://www.virustotal.com/gui/file/20077f1236ba24532e2cda389100e2a160c5e71a639c17a488696d8a872e0cf5)
+- **`AZLB-Installer.exe`** (`SHA-256: 59FBBE033221DEFF5AF5E5C6B9B0C6EE9B8EA0405EABAEDC5E566965C7B045B7`) — [VirusTotal Report](https://www.virustotal.com/gui/file/59fbbe033221deff5af5e5c6b9b0c6ee9b8ea0405eabaedc5e566965c7b045b7)
+- **`version.dll`** (`SHA-256: 19512D6CF08DD3DDD14E9E49D9179F3914300335A8265E65F864CBA3BA8E0A8E`) — [VirusTotal Report](https://www.virustotal.com/gui/file/19512d6cf08dd3ddd14e9e49d9179f3914300335a8265e65f864cba3ba8e0a8e)
 
 ---
 
