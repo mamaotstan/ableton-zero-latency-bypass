@@ -1,0 +1,6 @@
+#include <winresrc.h>
+
+#define IDR_VERSION_DLL 101
+
+1 RT_MANIFEST "installer.manifest"
+IDR_VERSION_DLL RCDATA "..\\build\\version.dll"
