@@ -20,11 +20,7 @@ namespace azlb {
 
 namespace {
 
-// Verified AOB signatures for Ableton Live 12.3.5 (x64)
-constexpr const char* kSigConnectModel =
-    "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 48 89 91 A8 00 00 00 48 8B F9 48 8B 89 80 00 00 00";
-constexpr size_t kPrologueConnectModel = 15;
-
+// Verified AOB signatures shared across Ableton Live 12.3.5 & 13.0b25 (x64)
 constexpr const char* kSigDisconnectModel =
     "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 50 48 8B A9 38 01 00 00 48 8D B1 A8 00";
 constexpr size_t kPrologueDisconnectModel = 15;
@@ -37,18 +33,45 @@ constexpr const char* kSigResetLatency =
     "40 53 48 83 EC 20 48 8B 99 00 01 00 00 48 85 DB 74 ?? 48 8B 01 FF 90 90 01 00 00 48 8B 88 88 00";
 constexpr size_t kPrologueResetLatency = 16;
 
-// Verified struct offsets (Ableton Live 12.3.5)
+// Shared struct offsets
 constexpr size_t kOffUnitDevice             = 0xA8;
 constexpr size_t kOffModuleParent           = 0x40;
 constexpr size_t kOffModuleLatNode          = 0x100;
 constexpr size_t kOffLatNodeOwnLatency      = 0x5C;
 constexpr size_t kOffLatNodeEffLatency      = 0x60;
 constexpr size_t kOffSolverNeedsLatencyCalc = 0x143;
-constexpr size_t kOffDeviceIsActiveProp     = 0x158;
 constexpr size_t kOffPropBoolValue          = 0x68;
-constexpr size_t kOffDeviceOnParam          = 0x128;
-constexpr size_t kOffParamTimeable          = 0x1E8;
-constexpr size_t kOffTimeableAutoState      = 0xF8;
+
+struct DeviceOffsets {
+    size_t offIsActiveProp;
+    size_t offOnParam;
+    size_t offParamTimeable;
+    size_t offTimeableAutoState;
+};
+
+struct VersionProfile {
+    const char*   name;
+    const char*   sigConnectModel;
+    size_t        prologueConnectModel;
+    DeviceOffsets offsets;
+};
+
+constexpr VersionProfile kProfiles[] = {
+    {
+        "Live 12 (12.3.5)",
+        "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 48 89 91 A8 00 00 00 48 8B F9 48 8B 89 80 00 00 00",
+        15,
+        { 0x158, 0x128, 0x1E8, 0xF8 }
+    },
+    {
+        "Live 13 Beta (13.0b25)",
+        "40 56 57 48 83 EC 58 48 89 91 A8 00 00 00 48 8B F1 48 8B 89 80 00 00 00 48 8B 92 08 01 00 00",
+        14,
+        { 0x138, 0x108, 0x1F0, 0xFC }
+    },
+};
+
+DeviceOffsets g_offsets = kProfiles[0].offsets;
 
 struct DeviceEntry {
     void* unit         = nullptr;
@@ -197,7 +220,7 @@ bool IsDeviceActive(void* device) {
     if (!IsPlausiblePtr(device)) return true;
     void* activeProp = nullptr;
     uint8_t isActive = 1;
-    if (!SafeReadPtr(device, kOffDeviceIsActiveProp, &activeProp) || !IsPlausiblePtr(activeProp)) {
+    if (!SafeReadPtr(device, g_offsets.offIsActiveProp, &activeProp) || !IsPlausiblePtr(activeProp)) {
         return true;
     }
     if (!SafeReadU8(activeProp, kOffPropBoolValue, &isActive)) {
@@ -209,15 +232,15 @@ bool IsDeviceActive(void* device) {
 bool IsDeviceOnAutomated(void* device) {
     if (!IsPlausiblePtr(device)) return false;
     void* onParam = nullptr;
-    if (!SafeReadPtr(device, kOffDeviceOnParam, &onParam) || !IsPlausiblePtr(onParam)) {
+    if (!SafeReadPtr(device, g_offsets.offOnParam, &onParam) || !IsPlausiblePtr(onParam)) {
         return false;
     }
     void* timeable = nullptr;
-    if (!SafeReadPtr(onParam, kOffParamTimeable, &timeable) || !IsPlausiblePtr(timeable)) {
+    if (!SafeReadPtr(onParam, g_offsets.offParamTimeable, &timeable) || !IsPlausiblePtr(timeable)) {
         return false;
     }
     int32_t rawAuto = 0;
-    if (!SafeReadI32(timeable, kOffTimeableAutoState, &rawAuto)) {
+    if (!SafeReadI32(timeable, g_offsets.offTimeableAutoState, &rawAuto)) {
         return false;
     }
     const int32_t autoState = (rawAuto == -99) ? 0 : rawAuto;
@@ -398,6 +421,27 @@ void __fastcall DetourResetLatency(void* module) {
 }
 
 bool InstallAllHooks() {
+    const VersionProfile* matchedProfile = nullptr;
+    void* connectAddr = nullptr;
+
+    for (const auto& prof : kProfiles) {
+        size_t matches = 0;
+        void* addr = FindUniquePatternInText(prof.sigConnectModel, &matches, true);
+        if (addr) {
+            matchedProfile = &prof;
+            connectAddr    = addr;
+            break;
+        }
+    }
+
+    if (!matchedProfile || !connectAddr) {
+        LogLine("ERROR: No matching Ableton Live profile found for ADeviceUnit::ConnectModel");
+        return false;
+    }
+
+    g_offsets = matchedProfile->offsets;
+    LogLine("Matched Ableton profile: %s", matchedProfile->name);
+
     struct TargetSpec {
         const char* name;
         const char* sig;
@@ -408,17 +452,18 @@ bool InstallAllHooks() {
     };
 
     TargetSpec specs[] = {
-        { "ADeviceUnit::ConnectModel",      kSigConnectModel,    kPrologueConnectModel,    &g_hookConnect,      reinterpret_cast<void*>(&DetourConnectModel),    reinterpret_cast<void**>(&g_origConnect) },
-        { "ADeviceUnit::DisconnectModel",   kSigDisconnectModel, kPrologueDisconnectModel, &g_hookDisconnect,   reinterpret_cast<void*>(&DetourDisconnectModel), reinterpret_cast<void**>(&g_origDisconnect) },
-        { "APdcSolver::NeedsUpdate",        kSigNeedsUpdate,     kPrologueNeedsUpdate,     &g_hookNeedsUpdate,  reinterpret_cast<void*>(&DetourNeedsUpdate),     reinterpret_cast<void**>(&g_origNeedsUpdate) },
-        { "AModule::ResetLatencyForSolver", kSigResetLatency,    kPrologueResetLatency,    &g_hookResetLatency, reinterpret_cast<void*>(&DetourResetLatency),    reinterpret_cast<void**>(&g_origResetLatency) },
+        { "ADeviceUnit::ConnectModel",      matchedProfile->sigConnectModel, matchedProfile->prologueConnectModel, &g_hookConnect,      reinterpret_cast<void*>(&DetourConnectModel),    reinterpret_cast<void**>(&g_origConnect) },
+        { "ADeviceUnit::DisconnectModel",   kSigDisconnectModel,             kPrologueDisconnectModel,             &g_hookDisconnect,   reinterpret_cast<void*>(&DetourDisconnectModel), reinterpret_cast<void**>(&g_origDisconnect) },
+        { "APdcSolver::NeedsUpdate",        kSigNeedsUpdate,                 kPrologueNeedsUpdate,                 &g_hookNeedsUpdate,  reinterpret_cast<void*>(&DetourNeedsUpdate),     reinterpret_cast<void**>(&g_origNeedsUpdate) },
+        { "AModule::ResetLatencyForSolver", kSigResetLatency,                kPrologueResetLatency,                &g_hookResetLatency, reinterpret_cast<void*>(&DetourResetLatency),    reinterpret_cast<void**>(&g_origResetLatency) },
     };
 
     constexpr size_t kNumSpecs = sizeof(specs) / sizeof(specs[0]);
     void* addrs[kNumSpecs] = {};
+    addrs[0] = connectAddr;
 
-    // Phase 1: Verify all AOB signatures match uniquely before patching anything.
-    for (size_t i = 0; i < kNumSpecs; ++i) {
+    // Phase 1: Verify remaining AOB signatures match uniquely before patching anything.
+    for (size_t i = 1; i < kNumSpecs; ++i) {
         size_t matches = 0;
         addrs[i] = FindUniquePatternInText(specs[i].sig, &matches, true);
         if (!addrs[i]) {

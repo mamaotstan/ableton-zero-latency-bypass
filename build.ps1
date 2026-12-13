@@ -61,7 +61,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Build failed with exit code $LASTEXITCODE"
 }
 
-$ZipPath = Join-Path $BuildDir "AZLB-v0.1.1-win64.zip"
+$ZipPath = Join-Path $BuildDir "AZLB-v0.2.0-win64.zip"
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 Compress-Archive -Path (Join-Path $BuildDir "AZLB-Installer.exe"), (Join-Path $BuildDir "version.dll") -DestinationPath $ZipPath -Force
 

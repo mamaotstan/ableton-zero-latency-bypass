@@ -535,7 +535,7 @@ LRESULT CALLBACK InstallerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
 
             auto setFont = [](HWND h, HFONT f) { SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE); };
 
-            HWND hTitle = CreateWindowW(L"STATIC", L"Ableton Zero-Latency Bypass (Live 12.3.5 x64)",
+            HWND hTitle = CreateWindowW(L"STATIC", L"Ableton Zero-Latency Bypass (Live 12 & 13 Beta x64)",
                                         WS_CHILD | WS_VISIBLE, 18, 16, 480, 24, hwnd, nullptr, nullptr, nullptr);
             setFont(hTitle, g_fontBold);
 

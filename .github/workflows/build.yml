@@ -31,15 +31,15 @@ jobs:
       - name: Verify installer auto-detect self-test (no Ableton expected on CI)
         shell: pwsh
         run: |
-          python -c "import os, subprocess; assert os.path.exists(r'build\AZLB-v0.1.1-win64.zip')"
+          python -c "import os, subprocess; assert os.path.exists(r'build\AZLB-v0.2.0-win64.zip')"
           Write-Host "SHA-256 checksums:"
-          Get-FileHash .\build\version.dll, .\build\AZLB-Installer.exe, .\build\AZLB-v0.1.1-win64.zip -Algorithm SHA256 | Format-Table -AutoSize
+          Get-FileHash .\build\version.dll, .\build\AZLB-Installer.exe, .\build\AZLB-v0.2.0-win64.zip -Algorithm SHA256 | Format-Table -AutoSize
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AZLB-v0.1.1-win64
+          name: AZLB-v0.2.0-win64
           path: |
-            build/AZLB-v0.1.1-win64.zip
+            build/AZLB-v0.2.0-win64.zip
             build/version.dll
             build/AZLB-Installer.exe

@@ -2,7 +2,7 @@
 
 # Ableton Zero-Latency Bypass
 
-**Сброс задержки (PDC) выключенных плагинов в Ableton Live 12 как в FL Studio (Windows x64).**
+**Сброс задержки (PDC) выключенных плагинов в Ableton Live 12 и 13 Beta как в FL Studio (Windows x64).**
 
 В Ableton Live при нажатии на жёлтую кнопку выключения плагина (`Device On`) его буфер компенсации задержки (PDC) **не сбрасывается**. Из-за этого при дозаписи вокала или MIDI поверх тяжёлых плагинов (Pro-L 2, Linear Phase EQ, Soothe, Ozone, нативный Limiter и т.п.) приходится удалять плагины с мастера и дорог, а после записи настраивать всё заново.
 
@@ -13,7 +13,7 @@
 ## Скачивание и установка в 1 клик
 
 1. Закройте Ableton Live.
-2. Скачайте **`AZLB-v0.1.1-win64.zip`** со страницы **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** и распакуйте оба файла (`AZLB-Installer.exe` и `version.dll`) в одну папку.
+2. Скачайте **`AZLB-v0.2.0-win64.zip`** со страницы **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** и распакуйте оба файла (`AZLB-Installer.exe` и `version.dll`) в одну папку.
 3. Запустите `AZLB-Installer.exe` — установщик сам найдёт ваш Ableton Live (`ProgramData`, `Program Files`, реестр Windows) и позволит установить, обновить или удалить мод одной кнопкой.
 
 > **Прозрачность и SmartScreen:** установщик **не** содержит вшитых бинарников и ничего не распаковывает — `version.dll` лежит рядом в открытую и копируется обычным `CopyFileW`. Бинарники также прозрачно собираются через [GitHub Actions](.github/workflows/build.yml) прямо из исходников этого репозитория. Поскольку у community-сборок нет платной цифровой подписи, Windows SmartScreen может показать предупреждение при первом запуске — можно сверить SHA-256 хэши или собрать всё самостоятельно через `.\build.ps1`.
@@ -46,7 +46,7 @@
 
 ## Поддерживаемые версии
 
-- Проверено на **Ableton Live 12.3.5 (Windows x64)**.
+- Проверено на **Ableton Live 12 (12.3.5)** и **Ableton Live 13 Beta (13.0b25)** (Windows x64) — единая универсальная `version.dll` сама определяет нужный профиль при запуске.
 - При несовпадении сигнатур в других версиях срабатывает безопасный откат в passthrough-режим.
 
 ---
@@ -63,7 +63,7 @@
 - `build\version.dll` — прокси-DLL мода
 - `build\smoke_test.exe` — автотест проброса экспортов `version.dll`
 - `build\AZLB-Installer.exe` — автономный GUI-установщик
-- `build\AZLB-v0.1.1-win64.zip` — релизный архив (`AZLB-Installer.exe` + `version.dll`)
+- `build\AZLB-v0.2.0-win64.zip` — релизный архив (`AZLB-Installer.exe` + `version.dll`)
 
 Также доступны консольные скрипты:
 ```powershell
@@ -73,11 +73,13 @@
 
 ---
 
-## Проверка / VirusTotal (`v0.1.1`)
+## Проверка / Хэши (`v0.2.0`)
 
-- **`AZLB-Installer.exe`** (`SHA-256: 9DE4A6F501102B0D2882C666CC70DDA3920A748E855C803F225BF428EA350EB3`) — [Отчёт VirusTotal](https://www.virustotal.com/gui/file/9de4a6f501102b0d2882c666cc70dda3920a748e855c803f225bf428ea350eb3)
-- **`version.dll`** (`SHA-256: 3C3EB56B84B6A509270620F06F34DCB465255D9AD1A4AE3D24F5D993D2FF4208`) — [Отчёт VirusTotal](https://www.virustotal.com/gui/file/3c3eb56b84b6a509270620f06f34dcb465255d9ad1a4ae3d24f5d993d2ff4208)
-- **`AZLB-v0.1.1-win64.zip`** (`SHA-256: DE7258F00AB4C3773566FFAE409A24A6DAC1BF088817359F8ED7A7D84A1C7728`)
+- **`AZLB-v0.2.0-win64.zip`**: `20077F1236BA24532E2CDA389100E2A160C5E71A639C17A488696D8A872E0CF5`
+- **`AZLB-Installer.exe`**: `59FBBE033221DEFF5AF5E5C6B9B0C6EE9B8EA0405EABAEDC5E566965C7B045B7`
+- **`version.dll`**: `19512D6CF08DD3DDD14E9E49D9179F3914300335A8265E65F864CBA3BA8E0A8E`
+
+*(Отчёты VirusTotal для предыдущей `v0.1.1`: [AZLB-Installer.exe](https://www.virustotal.com/gui/file/9de4a6f501102b0d2882c666cc70dda3920a748e855c803f225bf428ea350eb3), [version.dll](https://www.virustotal.com/gui/file/3c3eb56b84b6a509270620f06f34dcb465255d9ad1a4ae3d24f5d993d2ff4208))*
 
 ---
 

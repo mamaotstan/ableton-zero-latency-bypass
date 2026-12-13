@@ -2,7 +2,7 @@
 
 # Ableton Zero-Latency Bypass
 
-**FL Studio-style zero-latency plugin bypass for Ableton Live 12 (Windows x64).**
+**FL Studio-style zero-latency plugin bypass for Ableton Live 12 & 13 Beta (Windows x64).**
 
 In Ableton Live, turning off a plugin via its yellow `Device On` button keeps its full Plugin Delay Compensation (PDC) buffer active — forcing you to delete high-latency plugins (Pro-L 2, Linear Phase EQs, Soothe, Ozone, native Limiter, etc.) when tracking vocals or MIDI, and reconfigure them afterward.
 
@@ -13,7 +13,7 @@ In Ableton Live, turning off a plugin via its yellow `Device On` button keeps it
 ## Download & 1-Click Install
 
 1. Close Ableton Live.
-2. Download **`AZLB-v0.1.1-win64.zip`** from the **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** and extract both `AZLB-Installer.exe` and `version.dll` into a folder.
+2. Download **`AZLB-v0.2.0-win64.zip`** from the **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** and extract both `AZLB-Installer.exe` and `version.dll` into a folder.
 3. Run `AZLB-Installer.exe` — it automatically finds your Ableton Live installation (`ProgramData`, `Program Files`, and Windows Registry) and lets you **Install / Update** or **Uninstall** in one click.
 
 > **Open-Source Transparency & SmartScreen:** The installer does **not** embed or unpack any hidden binaries — `version.dll` sits right next to `AZLB-Installer.exe` in the ZIP and is simply copied via `CopyFileW`. All builds are also compiled transparently via [GitHub Actions](.github/workflows/build.yml) from the source in this repository. Because community binaries are unsigned, Windows SmartScreen may still prompt on first launch; you can verify SHA-256 hashes or build from source with `.\build.ps1`.
@@ -46,7 +46,7 @@ Instead of wrapping plugins or modifying `Ableton Live 12 Suite.exe` on disk, `A
 
 ## Supported Versions
 
-- Tested on **Ableton Live 12.3.5 (Windows x64)**.
+- Tested on **Ableton Live 12 (12.3.5)** and **Ableton Live 13 Beta (13.0b25)** (Windows x64) — one universal `version.dll` automatically selects the right profile at startup.
 - Safe passthrough fallback if a future Ableton update alters the scanned functions.
 
 ---
@@ -63,7 +63,7 @@ Outputs:
 - `build\version.dll` — the proxy mod DLL
 - `build\smoke_test.exe` — verifies all `version.dll` forwarding exports
 - `build\AZLB-Installer.exe` — standalone GUI installer
-- `build\AZLB-v0.1.1-win64.zip` — release archive containing `AZLB-Installer.exe` and `version.dll`
+- `build\AZLB-v0.2.0-win64.zip` — release archive containing `AZLB-Installer.exe` and `version.dll`
 
 CLI install/uninstall scripts are also available:
 ```powershell
@@ -73,11 +73,13 @@ CLI install/uninstall scripts are also available:
 
 ---
 
-## Verification / VirusTotal (`v0.1.1`)
+## Verification / Checksums (`v0.2.0`)
 
-- **`AZLB-Installer.exe`** (`SHA-256: 9DE4A6F501102B0D2882C666CC70DDA3920A748E855C803F225BF428EA350EB3`) — [VirusTotal Report](https://www.virustotal.com/gui/file/9de4a6f501102b0d2882c666cc70dda3920a748e855c803f225bf428ea350eb3)
-- **`version.dll`** (`SHA-256: 3C3EB56B84B6A509270620F06F34DCB465255D9AD1A4AE3D24F5D993D2FF4208`) — [VirusTotal Report](https://www.virustotal.com/gui/file/3c3eb56b84b6a509270620f06f34dcb465255d9ad1a4ae3d24f5d993d2ff4208)
-- **`AZLB-v0.1.1-win64.zip`** (`SHA-256: DE7258F00AB4C3773566FFAE409A24A6DAC1BF088817359F8ED7A7D84A1C7728`)
+- **`AZLB-v0.2.0-win64.zip`**: `20077F1236BA24532E2CDA389100E2A160C5E71A639C17A488696D8A872E0CF5`
+- **`AZLB-Installer.exe`**: `59FBBE033221DEFF5AF5E5C6B9B0C6EE9B8EA0405EABAEDC5E566965C7B045B7`
+- **`version.dll`**: `19512D6CF08DD3DDD14E9E49D9179F3914300335A8265E65F864CBA3BA8E0A8E`
+
+*(Previous `v0.1.1` VirusTotal reports: [AZLB-Installer.exe](https://www.virustotal.com/gui/file/9de4a6f501102b0d2882c666cc70dda3920a748e855c803f225bf428ea350eb3), [version.dll](https://www.virustotal.com/gui/file/3c3eb56b84b6a509270620f06f34dcb465255d9ad1a4ae3d24f5d993d2ff4208))*
 
 ---
 
