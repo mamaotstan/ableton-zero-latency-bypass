@@ -13,10 +13,10 @@
 ## Скачивание и установка в 1 клик
 
 1. Закройте Ableton Live.
-2. Скачайте **`AZLB-Installer.exe`** со страницы **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)**.
+2. Скачайте **`AZLB-v0.1.1-win64.zip`** со страницы **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** и распакуйте оба файла (`AZLB-Installer.exe` и `version.dll`) в одну папку.
 3. Запустите `AZLB-Installer.exe` — установщик сам найдёт ваш Ableton Live (`ProgramData`, `Program Files`, реестр Windows) и позволит установить, обновить или удалить мод одной кнопкой.
 
-> **Про SmartScreen и открытый код:** бинарники не подписаны платным сертификатом, поэтому Windows SmartScreen может показать предупреждение при первом запуске. Весь исходный код на C++ открыт в этом репозитории — можно сверить SHA-256 хэши на странице Releases или собрать проект самостоятельно через `.\build.ps1`.
+> **Прозрачность и SmartScreen:** установщик **не** содержит вшитых бинарников и ничего не распаковывает — `version.dll` лежит рядом в открытую и копируется обычным `CopyFileW`. Бинарники также прозрачно собираются через [GitHub Actions](.github/workflows/build.yml) прямо из исходников этого репозитория. Поскольку у community-сборок нет платной цифровой подписи, Windows SmartScreen может показать предупреждение при первом запуске — можно сверить SHA-256 хэши или собрать всё самостоятельно через `.\build.ps1`.
 
 ---
 
@@ -62,7 +62,8 @@
 Результаты сборки:
 - `build\version.dll` — прокси-DLL мода
 - `build\smoke_test.exe` — автотест проброса экспортов `version.dll`
-- `build\AZLB-Installer.exe` — автономный GUI-установщик со вшитой `version.dll`
+- `build\AZLB-Installer.exe` — автономный GUI-установщик
+- `build\AZLB-v0.1.1-win64.zip` — релизный архив (`AZLB-Installer.exe` + `version.dll`)
 
 Также доступны консольные скрипты:
 ```powershell

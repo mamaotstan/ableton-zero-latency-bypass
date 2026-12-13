@@ -19,8 +19,6 @@
 
 namespace {
 
-constexpr int IDR_VERSION_DLL = 101;
-
 constexpr int IDC_COMBO_PATH  = 201;
 constexpr int IDC_BTN_BROWSE  = 202;
 constexpr int IDC_LBL_STATUS  = 203;
@@ -110,6 +108,30 @@ std::wstring ReadExeVersion(const std::wstring& exePath) {
     if (sz == 0) return L"Unknown";
     std::vector<uint8_t> buf(sz);
     if (!GetFileVersionInfoW(exePath.c_str(), 0, sz, buf.data())) return L"Unknown";
+
+    struct LangAndCodePage {
+        WORD wLanguage;
+        WORD wCodePage;
+    };
+    LangAndCodePage* trans = nullptr;
+    UINT transBytes = 0;
+    if (VerQueryValueW(buf.data(), L"\\VarFileInfo\\Translation",
+                       reinterpret_cast<LPVOID*>(&trans), &transBytes) &&
+        trans && transBytes >= sizeof(LangAndCodePage)) {
+        const wchar_t* keys[] = { L"ProductVersion", L"FileVersion" };
+        for (const wchar_t* key : keys) {
+            wchar_t subBlock[128] = {};
+            swprintf_s(subBlock, L"\\StringFileInfo\\%04x%04x\\%s",
+                       trans[0].wLanguage, trans[0].wCodePage, key);
+            wchar_t* strVal = nullptr;
+            UINT strLen = 0;
+            if (VerQueryValueW(buf.data(), subBlock, reinterpret_cast<LPVOID*>(&strVal), &strLen) &&
+                strVal && strLen > 0 && wcscmp(strVal, L"1.0.0.1") != 0) {
+                return std::wstring(strVal);
+            }
+        }
+    }
+
     VS_FIXEDFILEINFO* ffi = nullptr;
     UINT len = 0;
     if (!VerQueryValueW(buf.data(), L"\\", reinterpret_cast<LPVOID*>(&ffi), &len) || !ffi) {
@@ -272,14 +294,24 @@ std::vector<AbletonInstall> DetectAbletonInstalls() {
     return out;
 }
 
-bool LoadEmbeddedDll(const void** outPtr, DWORD* outSize) {
-    HRSRC hRes = FindResourceW(nullptr, MAKEINTRESOURCEW(IDR_VERSION_DLL), RT_RCDATA);
-    if (!hRes) return false;
-    HGLOBAL hMem = LoadResource(nullptr, hRes);
-    if (!hMem) return false;
-    *outSize = SizeofResource(nullptr, hRes);
-    *outPtr  = LockResource(hMem);
-    return (*outPtr != nullptr && *outSize > 0);
+std::wstring GetSourceDllPath() {
+    wchar_t selfPath[MAX_PATH] = {};
+    DWORD len = GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return {};
+    std::wstring p(selfPath);
+    size_t slash = p.rfind(L'\\');
+    if (slash == std::wstring::npos) return {};
+    return p.substr(0, slash + 1) + L"version.dll";
+}
+
+bool ValidateSourceDll(const std::wstring& srcPath, DWORD* outSize) {
+    if (outSize) *outSize = 0;
+    if (srcPath.empty()) return false;
+    std::vector<uint8_t> bytes;
+    if (!ReadFileBytes(srcPath, bytes)) return false;
+    if (!ContainsAsciiMarker(bytes, "AbletonZeroLatencyBypass")) return false;
+    if (outSize) *outSize = static_cast<DWORD>(bytes.size());
+    return true;
 }
 
 std::wstring GetCurrentComboDir() {
@@ -383,36 +415,25 @@ void DoInstall(HWND hwnd) {
         return;
     }
 
-    const void* dllBytes = nullptr;
-    DWORD dllSize = 0;
-    if (!LoadEmbeddedDll(&dllBytes, &dllSize)) {
-        MessageBoxW(hwnd, L"Embedded version.dll resource could not be loaded.", L"Error", MB_OK | MB_ICONERROR);
+    const std::wstring srcPath = GetSourceDllPath();
+    DWORD srcSize = 0;
+    if (!ValidateSourceDll(srcPath, &srcSize)) {
+        MessageBoxW(hwnd,
+                    L"Could not find a valid version.dll next to AZLB-Installer.exe.\n\nPlease extract the full ZIP archive so version.dll and AZLB-Installer.exe are in the same folder.",
+                    L"Missing version.dll", MB_OK | MB_ICONERROR);
         return;
     }
 
     const std::wstring dstPath = dir + L"\\version.dll";
-    HANDLE hFile = CreateFileW(dstPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (hFile == INVALID_HANDLE_VALUE) {
+    if (!CopyFileW(srcPath.c_str(), dstPath.c_str(), FALSE)) {
         DWORD err = GetLastError();
         if (err == ERROR_ACCESS_DENIED) {
             PromptAdminRelaunch(hwnd);
         } else {
             wchar_t errMsg[256] = {};
-            swprintf_s(errMsg, L"Failed to write %s (error %lu).", dstPath.c_str(), err);
+            swprintf_s(errMsg, L"Failed to copy version.dll to %s (error %lu).", dstPath.c_str(), err);
             MessageBoxW(hwnd, errMsg, L"Install Failed", MB_OK | MB_ICONERROR);
         }
-        return;
-    }
-
-    DWORD written = 0;
-    BOOL ok = WriteFile(hFile, dllBytes, dllSize, &written, nullptr);
-    DWORD writeErr = GetLastError();
-    CloseHandle(hFile);
-
-    if (!ok || written != dllSize) {
-        wchar_t errMsg[256] = {};
-        swprintf_s(errMsg, L"Failed while writing %s (error %lu).", dstPath.c_str(), writeErr);
-        MessageBoxW(hwnd, errMsg, L"Install Failed", MB_OK | MB_ICONERROR);
         return;
     }
 
@@ -620,11 +641,12 @@ int RunDetectSelfTest() {
                     item.programDir.c_str(), item.exeName.c_str(),
                     item.exeVersion.c_str(), DllStateLabel(item.dllState));
     }
-    const void* dllBytes = nullptr;
+    const std::wstring srcPath = GetSourceDllPath();
     DWORD dllSize = 0;
-    bool hasRes = LoadEmbeddedDll(&dllBytes, &dllSize);
-    std::printf("Embedded version.dll resource: %s (%lu bytes)\n", hasRes ? "OK" : "MISSING", dllSize);
-    return (hasRes && !list.empty()) ? 0 : 1;
+    bool hasSideBySide = ValidateSourceDll(srcPath, &dllSize);
+    std::printf("Side-by-side version.dll (%ls): %s (%lu bytes)\n",
+                srcPath.c_str(), hasSideBySide ? "OK" : "MISSING", dllSize);
+    return (hasSideBySide && !list.empty()) ? 0 : 1;
 }
 
 } // namespace

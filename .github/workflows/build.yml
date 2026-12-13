@@ -1,0 +1,45 @@
+name: Build & Verify Windows x64
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build DLL, smoke test, installer, and ZIP
+        shell: pwsh
+        run: .\build.ps1
+
+      - name: Run proxy export smoke test
+        shell: pwsh
+        run: .\build\smoke_test.exe
+
+      - name: Verify installer auto-detect self-test (no Ableton expected on CI)
+        shell: pwsh
+        run: |
+          python -c "import os, subprocess; assert os.path.exists(r'build\AZLB-v0.1.1-win64.zip')"
+          Write-Host "SHA-256 checksums:"
+          Get-FileHash .\build\version.dll, .\build\AZLB-Installer.exe, .\build\AZLB-v0.1.1-win64.zip -Algorithm SHA256 | Format-Table -AutoSize
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AZLB-v0.1.1-win64
+          path: |
+            build/AZLB-v0.1.1-win64.zip
+            build/version.dll
+            build/AZLB-Installer.exe

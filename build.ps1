@@ -4,32 +4,48 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BuildDir = Join-Path $Root "build"
 New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
 
-$vcvars = "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
-if (-not (Test-Path $vcvars)) {
-    throw "vcvars64.bat not found at $vcvars"
+$vcvarsCandidates = @(
+    "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat",
+    "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat",
+    "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat",
+    "C:\Program Files\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat",
+    "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvars64.bat",
+    "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat"
+)
+
+$hasClInPath = [bool](Get-Command "cl.exe" -ErrorAction SilentlyContinue)
+$vcvarsCall = ""
+if (-not $hasClInPath) {
+    $vcvars = $vcvarsCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $vcvars) {
+        throw "cl.exe not in PATH and vcvars64.bat not found."
+    }
+    $vcvarsCall = "call `"$vcvars`" >nul`r`nif errorlevel 1 exit /b 1"
 }
 
 $cmd = @"
-call "$vcvars" >nul
+$vcvarsCall
+rc /nologo /fo "$BuildDir\version_dll.res" "$Root\src\version_dll.rc"
 if errorlevel 1 exit /b 1
-cl /nologo /O2 /EHsc /std:c++latest /W3 /MT /LD /DUNICODE /D_UNICODE /I"$Root\src" ^
+cl /nologo /O2 /EHsc /std:c++latest /W3 /MD /LD /DUNICODE /D_UNICODE /I"$Root\src" ^
   "$Root\src\dllmain.cpp" ^
   "$Root\src\version_proxy.cpp" ^
   "$Root\src\hook.cpp" ^
   "$Root\src\pdc_mod.cpp" ^
   "$Root\src\menu_ui.cpp" ^
+  "$BuildDir\version_dll.res" ^
   /Fo"$BuildDir\\" ^
   /Fe:"$BuildDir\version.dll" ^
   /link /DEF:"$Root\src\version.def" user32.lib shell32.lib
 if errorlevel 1 exit /b 1
-cl /nologo /O2 /EHsc /std:c++latest /W3 /MT /DUNICODE /D_UNICODE ^
+cl /nologo /O2 /EHsc /std:c++latest /W3 /MD /DUNICODE /D_UNICODE ^
   "$Root\test\smoke_test.cpp" ^
   /Fo"$BuildDir\\" ^
   /Fe:"$BuildDir\smoke_test.exe"
 if errorlevel 1 exit /b 1
 rc /nologo /fo "$BuildDir\installer.res" "$Root\installer\installer.rc"
 if errorlevel 1 exit /b 1
-cl /nologo /O2 /EHsc /std:c++latest /W3 /MT /DUNICODE /D_UNICODE ^
+cl /nologo /O2 /EHsc /std:c++latest /W3 /MD /DUNICODE /D_UNICODE ^
   "$Root\installer\installer.cpp" ^
   "$BuildDir\installer.res" ^
   /Fo"$BuildDir\\" ^
@@ -45,7 +61,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "Build failed with exit code $LASTEXITCODE"
 }
 
+$ZipPath = Join-Path $BuildDir "AZLB-v0.1.1-win64.zip"
+if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+Compress-Archive -Path (Join-Path $BuildDir "AZLB-Installer.exe"), (Join-Path $BuildDir "version.dll") -DestinationPath $ZipPath -Force
+
 Write-Host "Build succeeded:"
 Write-Host "  $BuildDir\version.dll"
 Write-Host "  $BuildDir\smoke_test.exe"
 Write-Host "  $BuildDir\AZLB-Installer.exe"
+Write-Host "  $ZipPath"

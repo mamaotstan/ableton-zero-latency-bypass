@@ -13,10 +13,10 @@ In Ableton Live, turning off a plugin via its yellow `Device On` button keeps it
 ## Download & 1-Click Install
 
 1. Close Ableton Live.
-2. Download **`AZLB-Installer.exe`** from the **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)**.
+2. Download **`AZLB-v0.1.1-win64.zip`** from the **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** and extract both `AZLB-Installer.exe` and `version.dll` into a folder.
 3. Run `AZLB-Installer.exe` — it automatically finds your Ableton Live installation (`ProgramData`, `Program Files`, and Windows Registry) and lets you **Install / Update** or **Uninstall** in one click.
 
-> **SmartScreen & Open-Source Note:** The binaries are unsigned community builds, so Windows SmartScreen may show a prompt on first launch. You can inspect all C++ source code in this repository, verify the SHA-256 checksums on the Releases page, or compile everything yourself with `.\build.ps1`.
+> **Open-Source Transparency & SmartScreen:** The installer does **not** embed or unpack any hidden binaries — `version.dll` sits right next to `AZLB-Installer.exe` in the ZIP and is simply copied via `CopyFileW`. All builds are also compiled transparently via [GitHub Actions](.github/workflows/build.yml) from the source in this repository. Because community binaries are unsigned, Windows SmartScreen may still prompt on first launch; you can verify SHA-256 hashes or build from source with `.\build.ps1`.
 
 ---
 
@@ -62,7 +62,8 @@ Requires **Visual Studio Build Tools / MSVC (x64)** and **Windows 10/11 SDK**:
 Outputs:
 - `build\version.dll` — the proxy mod DLL
 - `build\smoke_test.exe` — verifies all `version.dll` forwarding exports
-- `build\AZLB-Installer.exe` — standalone GUI installer with embedded `version.dll`
+- `build\AZLB-Installer.exe` — standalone GUI installer
+- `build\AZLB-v0.1.1-win64.zip` — release archive containing `AZLB-Installer.exe` and `version.dll`
 
 CLI install/uninstall scripts are also available:
 ```powershell

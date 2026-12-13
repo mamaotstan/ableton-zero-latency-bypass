@@ -127,7 +127,7 @@ bool InstallInlineHook(InlineHook& hook, void* target, void* detour, size_t prol
         return false;
     }
 
-    void* tramp = VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    void* tramp = VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!tramp) {
         return false;
     }
@@ -137,6 +137,12 @@ bool InstallInlineHook(InlineHook& hook, void* target, void* detour, size_t prol
 
     std::memcpy(trampBytes, targetBytes, prologueLen);
     WriteAbsJump(trampBytes + prologueLen, reinterpret_cast<uint64_t>(targetBytes + prologueLen));
+
+    DWORD trampOldProt = 0;
+    if (!VirtualProtect(tramp, 64, PAGE_EXECUTE_READ, &trampOldProt)) {
+        VirtualFree(tramp, 0, MEM_RELEASE);
+        return false;
+    }
     FlushInstructionCache(GetCurrentProcess(), tramp, 64);
 
     if (outTrampoline) {
