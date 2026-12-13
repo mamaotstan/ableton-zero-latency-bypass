@@ -73,6 +73,14 @@ CLI install/uninstall scripts are also available:
 
 ---
 
+## Verification / VirusTotal (`v0.1.1`)
+
+- **`AZLB-Installer.exe`** (`SHA-256: 9DE4A6F501102B0D2882C666CC70DDA3920A748E855C803F225BF428EA350EB3`) — [VirusTotal Report](https://www.virustotal.com/gui/file/9de4a6f501102b0d2882c666cc70dda3920a748e855c803f225bf428ea350eb3)
+- **`version.dll`** (`SHA-256: 3C3EB56B84B6A509270620F06F34DCB465255D9AD1A4AE3D24F5D993D2FF4208`) — [VirusTotal Report](https://www.virustotal.com/gui/file/3c3eb56b84b6a509270620f06f34dcb465255d9ad1a4ae3d24f5d993d2ff4208)
+- **`AZLB-v0.1.1-win64.zip`** (`SHA-256: DE7258F00AB4C3773566FFAE409A24A6DAC1BF088817359F8ED7A7D84A1C7728`)
+
+---
+
 ## Config & Logs
 
 - Config: `%LOCALAPPDATA%\AbletonZeroLatencyBypass\config.ini`
