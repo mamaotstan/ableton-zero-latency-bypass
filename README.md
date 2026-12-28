@@ -46,7 +46,7 @@ Instead of wrapping plugins or modifying `Ableton Live 12 Suite.exe` on disk, `A
 
 ## Supported Versions
 
-- Tested on **Ableton Live 12 (12.3.5)** and **Ableton Live 13 Beta (13.0b25)** (Windows x64) — one universal `version.dll` automatically selects the right profile at startup.
+- Tested on **Ableton Live 12 (12.3.5)**, **Ableton Live 12.4 (12.4.25b4)**, and **Ableton Live 13 Beta (13.0b25)** (Windows x64) — one universal `version.dll` automatically selects the right profile at startup. Live 12.4.25b3 uses the same 12.4 profile.
 - Safe passthrough fallback if a future Ableton update alters the scanned functions.
 
 ---

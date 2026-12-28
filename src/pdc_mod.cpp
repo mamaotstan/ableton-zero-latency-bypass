@@ -20,7 +20,7 @@ namespace azlb {
 
 namespace {
 
-// Verified AOB signatures shared across Ableton Live 12.3.5 & 13.0b25 (x64)
+// Verified AOB signatures shared across Ableton Live 12.3.5, 12.4.25, & 13.0b25 (x64)
 constexpr const char* kSigDisconnectModel =
     "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 50 48 8B A9 38 01 00 00 48 8D B1 A8 00";
 constexpr size_t kPrologueDisconnectModel = 15;
@@ -61,6 +61,12 @@ constexpr VersionProfile kProfiles[] = {
         "Live 12 (12.3.5)",
         "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 48 89 91 A8 00 00 00 48 8B F9 48 8B 89 80 00 00 00",
         15,
+        { 0x158, 0x128, 0x1E8, 0xF8 }
+    },
+    {
+        "Live 12 (12.4)",
+        "40 56 57 48 83 EC 58 48 89 91 A8 00 00 00 48 8B F1 48 8B 89 80 00 00 00 48 8B 92 28 01 00 00",
+        14,
         { 0x158, 0x128, 0x1E8, 0xF8 }
     },
     {
