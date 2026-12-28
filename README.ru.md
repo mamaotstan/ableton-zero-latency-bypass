@@ -13,7 +13,7 @@
 ## Скачивание и установка в 1 клик
 
 1. Закройте Ableton Live.
-2. Скачайте **`AZLB-v0.2.0-win64.zip`** со страницы **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** и распакуйте оба файла (`AZLB-Installer.exe` и `version.dll`) в одну папку.
+2. Скачайте **`AZLB-v0.2.1-win64.zip`** со страницы **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** и распакуйте оба файла (`AZLB-Installer.exe` и `version.dll`) в одну папку.
 3. Запустите `AZLB-Installer.exe` — установщик сам найдёт ваш Ableton Live (`ProgramData`, `Program Files`, реестр Windows) и позволит установить, обновить или удалить мод одной кнопкой.
 
 > **Прозрачность и SmartScreen:** установщик **не** содержит вшитых бинарников и ничего не распаковывает — `version.dll` лежит рядом в открытую и копируется обычным `CopyFileW`. Бинарники также прозрачно собираются через [GitHub Actions](.github/workflows/build.yml) прямо из исходников этого репозитория. Поскольку у community-сборок нет платной цифровой подписи, Windows SmartScreen может показать предупреждение при первом запуске — можно сверить SHA-256 хэши или собрать всё самостоятельно через `.\build.ps1`.
@@ -46,7 +46,8 @@
 
 ## Поддерживаемые версии
 
-- Проверено на **Ableton Live 12 (12.3.5)**, **Ableton Live 12.4 (12.4.25b4)** и **Ableton Live 13 Beta (13.0b25)** (Windows x64) — единая универсальная `version.dll` сама определяет нужный профиль при запуске. Live 12.4.25b3 использует тот же профиль 12.4.
+- **Live 12.4** — в v0.2.1 добавлено распознавание 12.4.17 Suite и 12.4.25b3/b4. Работу мода проверяли на 12.4.17 (нативный Limiter) и 12.4.25b4; для b3 подтверждено только совпадение сигнатур. Спасибо [@TALE5](https://github.com/TALE5) за [PR #2](https://github.com/mamaotstan/ableton-zero-latency-bypass/pull/2) и тестирование бета-версий!
+- **Live 12.3.5 и Live 13 Beta 13.0b25** — сохранены профили из v0.2.0. Для всех версий используется одна `version.dll` (Windows x64).
 - При несовпадении сигнатур в других версиях срабатывает безопасный откат в passthrough-режим.
 
 ---
@@ -63,7 +64,7 @@
 - `build\version.dll` — прокси-DLL мода
 - `build\smoke_test.exe` — автотест проброса экспортов `version.dll`
 - `build\AZLB-Installer.exe` — автономный GUI-установщик
-- `build\AZLB-v0.2.0-win64.zip` — релизный архив (`AZLB-Installer.exe` + `version.dll`)
+- `build\AZLB-v0.2.1-win64.zip` — релизный архив (`AZLB-Installer.exe` + `version.dll`)
 
 Также доступны консольные скрипты:
 ```powershell
@@ -73,11 +74,13 @@
 
 ---
 
-## Проверка / VirusTotal (`v0.2.0`)
+## Проверка файлов
 
-- **`AZLB-v0.2.0-win64.zip`** (`SHA-256: 20077F1236BA24532E2CDA389100E2A160C5E71A639C17A488696D8A872E0CF5`) — [Отчёт VirusTotal](https://www.virustotal.com/gui/file/20077f1236ba24532e2cda389100e2a160c5e71a639c17a488696d8a872e0cf5)
-- **`AZLB-Installer.exe`** (`SHA-256: 59FBBE033221DEFF5AF5E5C6B9B0C6EE9B8EA0405EABAEDC5E566965C7B045B7`) — [Отчёт VirusTotal](https://www.virustotal.com/gui/file/59fbbe033221deff5af5e5c6b9b0c6ee9b8ea0405eabaedc5e566965c7b045b7)
-- **`version.dll`** (`SHA-256: 19512D6CF08DD3DDD14E9E49D9179F3914300335A8265E65F864CBA3BA8E0A8E`) — [Отчёт VirusTotal](https://www.virustotal.com/gui/file/19512d6cf08dd3ddd14e9e49d9179f3914300335a8265e65f864cba3ba8e0a8e)
+Сравните SHA-256 скачанного архива с суммой на [странице релиза v0.2.1](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/tag/v0.2.1):
+
+```powershell
+Get-FileHash .\AZLB-v0.2.1-win64.zip -Algorithm SHA256
+```
 
 ---
 

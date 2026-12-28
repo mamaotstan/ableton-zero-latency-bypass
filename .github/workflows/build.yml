@@ -28,18 +28,30 @@ jobs:
         shell: pwsh
         run: .\build\smoke_test.exe
 
-      - name: Verify installer auto-detect self-test (no Ableton expected on CI)
+      - name: Check PDC modes on synthetic devices
         shell: pwsh
         run: |
-          python -c "import os, subprocess; assert os.path.exists(r'build\AZLB-v0.2.0-win64.zip')"
+          cl /nologo /O2 /EHsc /std:c++latest /W3 /MD /DUNICODE /D_UNICODE test/pdc_test.cpp src/hook.cpp src/menu_ui.cpp /Fe:build/pdc_test.exe /link user32.lib shell32.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\build\pdc_test.exe
+
+      - name: Verify release ZIP and Windows file versions
+        shell: pwsh
+        run: |
+          Expand-Archive .\build\AZLB-v0.2.1-win64.zip -DestinationPath .\build\unpacked
+          foreach ($file in 'AZLB-Installer.exe', 'version.dll') {
+            $original = Get-Item ".\build\$file"
+            if ($original.VersionInfo.FileVersion -ne '0.2.1.0') { throw "Wrong version: $file" }
+            if ((Get-FileHash $original.FullName).Hash -ne (Get-FileHash ".\build\unpacked\$file").Hash) { throw "ZIP mismatch: $file" }
+          }
           Write-Host "SHA-256 checksums:"
-          Get-FileHash .\build\version.dll, .\build\AZLB-Installer.exe, .\build\AZLB-v0.2.0-win64.zip -Algorithm SHA256 | Format-Table -AutoSize
+          Get-FileHash .\build\version.dll, .\build\AZLB-Installer.exe, .\build\AZLB-v0.2.1-win64.zip -Algorithm SHA256 | Format-Table -AutoSize
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AZLB-v0.2.0-win64
+          name: AZLB-v0.2.1-win64
           path: |
-            build/AZLB-v0.2.0-win64.zip
+            build/AZLB-v0.2.1-win64.zip
             build/version.dll
             build/AZLB-Installer.exe
