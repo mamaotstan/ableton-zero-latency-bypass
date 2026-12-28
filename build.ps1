@@ -26,23 +26,39 @@ if (-not $hasClInPath) {
 
 $cmd = @"
 $vcvarsCall
-rc /nologo /fo "$BuildDir\version_dll.res" "$Root\src\version_dll.rc"
+rc /nologo /fo "$BuildDir\avrt_dll.res" "$Root\src\avrt_dll.rc"
 if errorlevel 1 exit /b 1
 cl /nologo /O2 /EHsc /std:c++latest /W3 /MD /LD /DUNICODE /D_UNICODE /I"$Root\src" ^
   "$Root\src\dllmain.cpp" ^
-  "$Root\src\version_proxy.cpp" ^
+  "$Root\src\avrt_proxy.cpp" ^
   "$Root\src\hook.cpp" ^
+  "$Root\src\resolver.cpp" ^
   "$Root\src\pdc_mod.cpp" ^
   "$Root\src\menu_ui.cpp" ^
-  "$BuildDir\version_dll.res" ^
+  "$BuildDir\avrt_dll.res" ^
   /Fo"$BuildDir\\" ^
-  /Fe:"$BuildDir\version.dll" ^
-  /link /DEF:"$Root\src\version.def" user32.lib shell32.lib
+  /Fe:"$BuildDir\avrt.dll" ^
+  /link /DEF:"$Root\src\avrt.def" user32.lib shell32.lib
 if errorlevel 1 exit /b 1
 cl /nologo /O2 /EHsc /std:c++latest /W3 /MD /DUNICODE /D_UNICODE ^
   "$Root\test\smoke_test.cpp" ^
   /Fo"$BuildDir\\" ^
   /Fe:"$BuildDir\smoke_test.exe"
+if errorlevel 1 exit /b 1
+cl /nologo /O2 /EHsc /std:c++latest /W3 /MD /DUNICODE /D_UNICODE /I"$Root\src" ^
+  "$Root\test\pdc_test.cpp" ^
+  "$Root\src\hook.cpp" ^
+  "$Root\src\resolver.cpp" ^
+  "$Root\src\menu_ui.cpp" ^
+  /Fo"$BuildDir\\" ^
+  /Fe:"$BuildDir\pdc_test.exe" ^
+  /link user32.lib shell32.lib
+if errorlevel 1 exit /b 1
+cl /nologo /O2 /EHsc /std:c++latest /W3 /MD /DUNICODE /D_UNICODE /I"$Root\src" ^
+  "$Root\test\resolver_test.cpp" ^
+  "$Root\src\resolver.cpp" ^
+  /Fo"$BuildDir\\" ^
+  /Fe:"$BuildDir\resolver_test.exe"
 if errorlevel 1 exit /b 1
 rc /nologo /fo "$BuildDir\installer.res" "$Root\installer\installer.rc"
 if errorlevel 1 exit /b 1
@@ -62,12 +78,14 @@ if ($LASTEXITCODE -ne 0) {
     throw "Build failed with exit code $LASTEXITCODE"
 }
 
-$ZipPath = Join-Path $BuildDir "AZLB-v0.2.1-win64.zip"
+$ZipPath = Join-Path $BuildDir "AZLB-v0.3.0-win64.zip"
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
-Compress-Archive -Path (Join-Path $BuildDir "AZLB-Installer.exe"), (Join-Path $BuildDir "version.dll") -DestinationPath $ZipPath -Force
+Compress-Archive -Path (Join-Path $BuildDir "AZLB-Installer.exe"), (Join-Path $BuildDir "avrt.dll") -DestinationPath $ZipPath -Force
 
 Write-Host "Build succeeded:"
-Write-Host "  $BuildDir\version.dll"
+Write-Host "  $BuildDir\avrt.dll"
 Write-Host "  $BuildDir\smoke_test.exe"
+Write-Host "  $BuildDir\pdc_test.exe"
+Write-Host "  $BuildDir\resolver_test.exe"
 Write-Host "  $BuildDir\AZLB-Installer.exe"
 Write-Host "  $ZipPath"

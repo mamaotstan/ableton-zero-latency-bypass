@@ -1,4 +1,5 @@
 #include "hook.h"
+#include "x64_len.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -8,46 +9,13 @@
 #endif
 #include <windows.h>
 
+#include <cstdint>
 #include <cstring>
-#include <vector>
+#include <limits>
 
 namespace azlb {
 
 namespace {
-
-struct PatternByte {
-    uint8_t value = 0;
-    bool wildcard = false;
-};
-
-bool ParsePattern(const char* pattern, std::vector<PatternByte>& out) {
-    out.clear();
-    if (!pattern) return false;
-    const char* p = pattern;
-    while (*p) {
-        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
-            ++p;
-        }
-        if (!*p) break;
-        if (p[0] == '?' && p[1] == '?') {
-            out.push_back({ 0, true });
-            p += 2;
-            continue;
-        }
-        auto hexVal = [](char c) -> int {
-            if (c >= '0' && c <= '9') return c - '0';
-            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-            return -1;
-        };
-        int hi = hexVal(p[0]);
-        int lo = p[1] ? hexVal(p[1]) : -1;
-        if (hi < 0 || lo < 0) return false;
-        out.push_back({ static_cast<uint8_t>((hi << 4) | lo), false });
-        p += 2;
-    }
-    return !out.empty();
-}
 
 void WriteAbsJump(uint8_t* dst, uint64_t addr) {
     // FF 25 00 00 00 00 <8-byte RIP target>
@@ -60,90 +28,112 @@ void WriteAbsJump(uint8_t* dst, uint64_t addr) {
     std::memcpy(dst + 6, &addr, sizeof(addr));
 }
 
-} // namespace
+void* AllocTrampolineNear(void* target, size_t size) {
+    SYSTEM_INFO si = {};
+    GetSystemInfo(&si);
+    const uintptr_t gran = si.dwAllocationGranularity ? si.dwAllocationGranularity : 0x10000ULL;
+    const uintptr_t base = reinterpret_cast<uintptr_t>(target);
+    constexpr uintptr_t kMaxDist = 0x70000000ULL; // safely inside +/- 2 GB int32 range
 
-void* FindUniquePatternInText(const char* pattern, size_t* outMatchCount, bool requireUnique) {
-    if (outMatchCount) *outMatchCount = 0;
+    const uintptr_t minAddr = base > kMaxDist ? ((base - kMaxDist + gran - 1) & ~(gran - 1)) : gran;
+    const uintptr_t maxAddr = (std::numeric_limits<uintptr_t>::max() - kMaxDist > base)
+        ? (base + kMaxDist)
+        : (std::numeric_limits<uintptr_t>::max() - gran);
 
-    std::vector<PatternByte> pat;
-    if (!ParsePattern(pattern, pat)) return nullptr;
-
-    HMODULE hMod = GetModuleHandleW(nullptr);
-    if (!hMod) return nullptr;
-
-    const auto* base = reinterpret_cast<const uint8_t*>(hMod);
-    const auto* dos  = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return nullptr;
-    const auto* nt   = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-    if (nt->Signature != IMAGE_NT_SIGNATURE) return nullptr;
-
-    const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
-    const uint8_t* textStart = nullptr;
-    size_t textSize = 0;
-
-    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
-        if (std::memcmp(sec[i].Name, ".text", 5) == 0) {
-            textStart = base + sec[i].VirtualAddress;
-            textSize  = sec[i].Misc.VirtualSize;
-            break;
-        }
-    }
-    if (!textStart || textSize < pat.size()) return nullptr;
-
-    void* firstMatch = nullptr;
-    size_t count = 0;
-    const size_t patLen = pat.size();
-    const uint8_t firstByte = pat[0].value;
-    const bool firstWildcard = pat[0].wildcard;
-
-    const size_t limit = textSize - patLen;
-    for (size_t i = 0; i <= limit; ++i) {
-        if (!firstWildcard && textStart[i] != firstByte) {
-            continue;
-        }
-        bool matched = true;
-        for (size_t j = 1; j < patLen; ++j) {
-            if (!pat[j].wildcard && textStart[i + j] != pat[j].value) {
-                matched = false;
+    auto tryRange = [&](uintptr_t start, uintptr_t end) -> void* {
+        uintptr_t cur = start;
+        while (cur < end) {
+            MEMORY_BASIC_INFORMATION mbi = {};
+            if (VirtualQuery(reinterpret_cast<LPCVOID>(cur), &mbi, sizeof(mbi)) == 0) {
                 break;
             }
-        }
-        if (matched) {
-            if (!firstMatch) {
-                firstMatch = const_cast<uint8_t*>(textStart + i);
+            const uintptr_t regionStart = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+            const uintptr_t regionEnd   = regionStart + mbi.RegionSize;
+            if (mbi.State == MEM_FREE) {
+                uintptr_t aligned = (regionStart + gran - 1) & ~(gran - 1);
+                if (aligned < start) aligned = start;
+                if (aligned + size <= regionEnd && aligned + size <= end) {
+                    void* p = VirtualAlloc(reinterpret_cast<LPVOID>(aligned), size,
+                                           MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+                    if (p) return p;
+                }
             }
-            ++count;
-            if (!requireUnique) break;
+            if (regionEnd <= cur) break;
+            cur = regionEnd;
         }
-    }
+        return nullptr;
+    };
 
-    if (outMatchCount) *outMatchCount = count;
-    if (requireUnique && count != 1) return nullptr;
-    return firstMatch;
+    if (void* p = tryRange(base, maxAddr)) return p;
+    return tryRange(minAddr, base);
 }
 
-bool InstallInlineHook(InlineHook& hook, void* target, void* detour, size_t prologueLen, void** outTrampoline) {
-    if (!target || !detour || prologueLen < 14 || prologueLen > 48) {
+bool RelocatePrologue(uint8_t* trampBytes, const uint8_t* targetBytes, size_t prologueLen) {
+    const intptr_t targetBase = reinterpret_cast<intptr_t>(targetBytes);
+    const intptr_t trampBase  = reinterpret_cast<intptr_t>(trampBytes);
+
+    size_t off = 0;
+    while (off < prologueLen) {
+        X64Insn ins;
+        if (!DecodeX64Insn(targetBytes + off, prologueLen - off, ins)) {
+            return false;
+        }
+        if (ins.isRelBranch) {
+            return false;
+        }
+        if (ins.isRipRelative) {
+            if (ins.dispSize != 4) return false;
+            const intptr_t origDest = targetBase + static_cast<intptr_t>(off + ins.len) + static_cast<intptr_t>(ins.disp);
+            const intptr_t newDisp  = origDest - (trampBase + static_cast<intptr_t>(off + ins.len));
+            if (newDisp < std::numeric_limits<int32_t>::min() || newDisp > std::numeric_limits<int32_t>::max()) {
+                return false;
+            }
+            const int32_t d32 = static_cast<int32_t>(newDisp);
+            std::memcpy(trampBytes + off + ins.dispOffset, &d32, sizeof(d32));
+        }
+        off += ins.len;
+    }
+    return off == prologueLen;
+}
+
+} // namespace
+
+bool InstallInlineHook(InlineHook& hook, void* target, void* detour, void** outTrampoline) {
+    if (!target || !detour) {
         return false;
     }
 
-    void* tramp = VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    auto* targetBytes = static_cast<uint8_t*>(target);
+    bool hasRipRel = false;
+    const size_t prologueLen = ComputeSafePrologueLen(targetBytes, 64, 14, &hasRipRel);
+    if (prologueLen < 14 || prologueLen > 48) {
+        return false;
+    }
+
+    constexpr size_t kTrampSize = 64;
+    void* tramp = hasRipRel
+        ? AllocTrampolineNear(target, kTrampSize)
+        : VirtualAlloc(nullptr, kTrampSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!tramp) {
         return false;
     }
 
-    auto* trampBytes  = static_cast<uint8_t*>(tramp);
-    auto* targetBytes = static_cast<uint8_t*>(target);
-
+    auto* trampBytes = static_cast<uint8_t*>(tramp);
     std::memcpy(trampBytes, targetBytes, prologueLen);
-    WriteAbsJump(trampBytes + prologueLen, reinterpret_cast<uint64_t>(targetBytes + prologueLen));
 
-    DWORD trampOldProt = 0;
-    if (!VirtualProtect(tramp, 64, PAGE_EXECUTE_READ, &trampOldProt)) {
+    if (hasRipRel && !RelocatePrologue(trampBytes, targetBytes, prologueLen)) {
         VirtualFree(tramp, 0, MEM_RELEASE);
         return false;
     }
-    FlushInstructionCache(GetCurrentProcess(), tramp, 64);
+
+    WriteAbsJump(trampBytes + prologueLen, reinterpret_cast<uint64_t>(targetBytes + prologueLen));
+
+    DWORD trampOldProt = 0;
+    if (!VirtualProtect(tramp, kTrampSize, PAGE_EXECUTE_READ, &trampOldProt)) {
+        VirtualFree(tramp, 0, MEM_RELEASE);
+        return false;
+    }
+    FlushInstructionCache(GetCurrentProcess(), tramp, kTrampSize);
 
     if (outTrampoline) {
         *outTrampoline = tramp;
@@ -181,7 +171,30 @@ void RemoveInlineHook(InlineHook& hook) {
 
     DWORD oldProt = 0;
     if (VirtualProtect(hook.target, hook.prologueLen, PAGE_EXECUTE_READWRITE, &oldProt)) {
-        std::memcpy(hook.target, hook.trampoline, hook.prologueLen);
+        auto* trampBytes = static_cast<const uint8_t*>(hook.trampoline);
+        auto* dstBytes   = static_cast<uint8_t*>(hook.target);
+        std::memcpy(dstBytes, trampBytes, hook.prologueLen);
+
+        // If any stolen instruction was RIP-relative, restore original displacement.
+        const intptr_t targetBase = reinterpret_cast<intptr_t>(dstBytes);
+        const intptr_t trampBase  = reinterpret_cast<intptr_t>(trampBytes);
+        size_t off = 0;
+        while (off < hook.prologueLen) {
+            X64Insn ins;
+            if (!DecodeX64Insn(trampBytes + off, hook.prologueLen - off, ins)) {
+                break;
+            }
+            if (ins.isRipRelative && ins.dispSize == 4) {
+                const intptr_t origDest = trampBase + static_cast<intptr_t>(off + ins.len) + static_cast<intptr_t>(ins.disp);
+                const intptr_t origDisp = origDest - (targetBase + static_cast<intptr_t>(off + ins.len));
+                if (origDisp >= std::numeric_limits<int32_t>::min() && origDisp <= std::numeric_limits<int32_t>::max()) {
+                    const int32_t d32 = static_cast<int32_t>(origDisp);
+                    std::memcpy(dstBytes + off + ins.dispOffset, &d32, sizeof(d32));
+                }
+            }
+            off += ins.len;
+        }
+
         DWORD dummy = 0;
         VirtualProtect(hook.target, hook.prologueLen, oldProt, &dummy);
         FlushInstructionCache(GetCurrentProcess(), hook.target, hook.prologueLen);

@@ -12,13 +12,20 @@ struct alignas(8) Object {
     }
 };
 
-void CheckProfile(const azlb::VersionProfile& profile) {
+struct LayoutCase {
+    const char* name;
+    azlb::ResolvedOffsets offsets;
+};
+
+void CheckLayout(const LayoutCase& tc) {
     using namespace azlb;
-    g_offsets = profile.offsets;
+    g_offsets = tc.offsets;
+    g_devices.clear();
+
     Object module, unit, rack, node, device, active, on, timeable;
-    module.put(kOffModuleParent, &unit);
-    module.put(kOffModuleLatNode, &node);
-    node.put(kOffLatNodeOwnLatency, 64);
+    module.put(g_offsets.offModuleParent, &unit);
+    module.put(g_offsets.offModuleLatNode, &node);
+    node.put(g_offsets.offLatNodeOwnLatency, 64);
     device.put(g_offsets.offIsActiveProp, &active);
     device.put(g_offsets.offOnParam, &on);
     on.put(g_offsets.offParamTimeable, &timeable);
@@ -26,14 +33,15 @@ void CheckProfile(const azlb::VersionProfile& profile) {
 
     auto check = [&](BypassMode mode, bool enabled, int automation, int expected) {
         g_mode.store(static_cast<int>(mode));
-        active.put(kOffPropBoolValue, static_cast<uint8_t>(enabled));
+        active.put(g_offsets.offPropBoolValue, static_cast<uint8_t>(enabled));
         timeable.put(g_offsets.offTimeableAutoState, automation);
-        node.put(kOffLatNodeEffLatency, 64); // simulate the host's normal reset
+        node.put(g_offsets.offLatNodeEffLatency, 64); // simulate host reset
         DetourResetLatency(&module);
         int32_t own = -1, effective = -1;
-        assert(SafeReadI32(&node, kOffLatNodeOwnLatency, &own) && own == 64);
-        assert(SafeReadI32(&node, kOffLatNodeEffLatency, &effective) && effective == expected);
+        assert(SafeReadI32(&node, g_offsets.offLatNodeOwnLatency, &own) && own == 64);
+        assert(SafeReadI32(&node, g_offsets.offLatNodeEffLatency, &effective) && effective == expected);
     };
+
     check(BypassMode::StudioSmartFL, true, 0, 64);
     check(BypassMode::StudioSmartFL, false, 0, 0);
     check(BypassMode::StudioSmartFL, false, -99, 0);
@@ -42,24 +50,62 @@ void CheckProfile(const azlb::VersionProfile& profile) {
     check(BypassMode::StudioForceAll, true, 1, 64);
     check(BypassMode::LiveDefault, false, 0, 64);
 
+    // Nested rack: automated disabled parent rack protects child in Smart FL
     Object parent, parentActive, parentOn, parentTimeable;
-    unit.put(kOffModuleParent, &rack);
+    unit.put(g_offsets.offModuleParent, &rack);
     parent.put(g_offsets.offIsActiveProp, &parentActive);
     parent.put(g_offsets.offOnParam, &parentOn);
     parentOn.put(g_offsets.offParamTimeable, &parentTimeable);
     parentTimeable.put(g_offsets.offTimeableAutoState, 1);
     DetourConnectModel(&rack, &parent);
-    check(BypassMode::StudioSmartFL, false, 0, 64); // automated disabled rack
+    check(BypassMode::StudioSmartFL, false, 0, 64);
     check(BypassMode::StudioForceAll, false, 0, 0);
     DetourDisconnectModel(&rack, &parent);
     check(BypassMode::StudioSmartFL, false, 0, 0);
+
+    // Fail-safe: broken automation pointer in Smart FL must NOT zero; Force All still zeroes
+    device.put(g_offsets.offOnParam, static_cast<void*>(nullptr));
+    check(BypassMode::StudioSmartFL, false, 0, 64);
+    check(BypassMode::StudioForceAll, false, 0, 0);
+    device.put(g_offsets.offOnParam, &on);
+
+    // Fail-safe: broken timeable pointer in Smart FL must NOT zero
+    on.put(g_offsets.offParamTimeable, static_cast<void*>(nullptr));
+    check(BypassMode::StudioSmartFL, false, 0, 64);
+    check(BypassMode::StudioForceAll, false, 0, 0);
+    on.put(g_offsets.offParamTimeable, &timeable);
+
+    // Fail-safe: broken activeProp pointer must NOT zero in either studio mode
+    device.put(g_offsets.offIsActiveProp, static_cast<void*>(nullptr));
+    check(BypassMode::StudioSmartFL, false, 0, 64);
+    check(BypassMode::StudioForceAll, false, 0, 64);
+    device.put(g_offsets.offIsActiveProp, &active);
+
+    // Fail-safe: cyclic parent chain must NOT zero in Smart FL
+    Object other;
+    unit.put(g_offsets.offModuleParent, &other);
+    other.put(g_offsets.offModuleParent, &unit);
+    check(BypassMode::StudioSmartFL, false, 0, 64);
+    check(BypassMode::StudioForceAll, false, 0, 0);
+
+    // Clean root termination (nullptr parent) must zero normally in Smart FL
+    unit.put(g_offsets.offModuleParent, static_cast<void*>(nullptr));
+    check(BypassMode::StudioSmartFL, false, 0, 0);
+
     DetourDisconnectModel(&unit, &device);
     check(BypassMode::StudioSmartFL, false, 0, 64);
     assert(g_devices.empty());
-    std::printf("PASS: %s (synthetic PDC)\n", profile.name);
+    std::printf("PASS: %s (synthetic PDC + fail-safe)\n", tc.name);
 }
 } // namespace
 
 int main() {
-    for (const auto& profile : azlb::kProfiles) CheckProfile(profile);
+    const LayoutCase cases[] = {
+        { "Live 12 layout", { 0xA8, 0x40, 0x100, 0x5C, 0x60, 0x143, 0x158, 0x68, 0x128, 0x1E8, 0xF8 } },
+        { "Live 13 layout", { 0xA8, 0x40, 0x100, 0x5C, 0x60, 0x143, 0x138, 0x68, 0x108, 0x1F0, 0xFC } },
+    };
+    for (const auto& tc : cases) {
+        CheckLayout(tc);
+    }
+    return 0;
 }

@@ -30,7 +30,8 @@ constexpr int IDC_BTN_LOGS    = 207;
 enum class DllState {
     NotInstalled,
     InstalledAZLB,
-    OtherVersionDll,
+    LegacyVersionDll,
+    OtherAvrtDll,
 };
 
 struct AbletonInstall {
@@ -90,16 +91,35 @@ bool ReadFileBytes(const std::wstring& path, std::vector<uint8_t>& out) {
 }
 
 DllState InspectDllState(const std::wstring& dir) {
-    const std::wstring dllPath = dir + L"\\version.dll";
-    DWORD attrs = GetFileAttributesW(dllPath.c_str());
+    const std::wstring avrtPath = dir + L"\\avrt.dll";
+    DWORD avrtAttrs = GetFileAttributesW(avrtPath.c_str());
+    if (avrtAttrs != INVALID_FILE_ATTRIBUTES && !(avrtAttrs & FILE_ATTRIBUTE_DIRECTORY)) {
+        std::vector<uint8_t> bytes;
+        if (ReadFileBytes(avrtPath, bytes) && ContainsAsciiMarker(bytes, "AbletonZeroLatencyBypass")) {
+            return DllState::InstalledAZLB;
+        }
+        return DllState::OtherAvrtDll;
+    }
+
+    const std::wstring verPath = dir + L"\\version.dll";
+    DWORD verAttrs = GetFileAttributesW(verPath.c_str());
+    if (verAttrs != INVALID_FILE_ATTRIBUTES && !(verAttrs & FILE_ATTRIBUTE_DIRECTORY)) {
+        std::vector<uint8_t> bytes;
+        if (ReadFileBytes(verPath, bytes) && ContainsAsciiMarker(bytes, "AbletonZeroLatencyBypass")) {
+            return DllState::LegacyVersionDll;
+        }
+    }
+    return DllState::NotInstalled;
+}
+
+bool HasLegacyAzlbVersionDll(const std::wstring& dir) {
+    const std::wstring verPath = dir + L"\\version.dll";
+    DWORD attrs = GetFileAttributesW(verPath.c_str());
     if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
-        return DllState::NotInstalled;
+        return false;
     }
     std::vector<uint8_t> bytes;
-    if (ReadFileBytes(dllPath, bytes) && ContainsAsciiMarker(bytes, "AbletonZeroLatencyBypass")) {
-        return DllState::InstalledAZLB;
-    }
-    return DllState::OtherVersionDll;
+    return ReadFileBytes(verPath, bytes) && ContainsAsciiMarker(bytes, "AbletonZeroLatencyBypass");
 }
 
 std::wstring ReadExeVersion(const std::wstring& exePath) {
@@ -301,7 +321,7 @@ std::wstring GetSourceDllPath() {
     std::wstring p(selfPath);
     size_t slash = p.rfind(L'\\');
     if (slash == std::wstring::npos) return {};
-    return p.substr(0, slash + 1) + L"version.dll";
+    return p.substr(0, slash + 1) + L"avrt.dll";
 }
 
 bool ValidateSourceDll(const std::wstring& srcPath, DWORD* outSize) {
@@ -325,10 +345,11 @@ std::wstring GetCurrentComboDir() {
 
 const wchar_t* DllStateLabel(DllState st) {
     switch (st) {
-        case DllState::InstalledAZLB:   return L"Installed (Ableton Zero-Latency Bypass)";
-        case DllState::OtherVersionDll: return L"Blocked (unknown third-party version.dll found)";
+        case DllState::InstalledAZLB:    return L"Installed (avrt.dll proxy - v0.3+)";
+        case DllState::LegacyVersionDll: return L"Legacy v0.2.x installed (version.dll - click Update Mod to migrate)";
+        case DllState::OtherAvrtDll:     return L"Blocked (unknown third-party avrt.dll found)";
         case DllState::NotInstalled:
-        default:                        return L"Not installed";
+        default:                         return L"Not installed";
     }
 }
 
@@ -360,9 +381,9 @@ void UpdateStatusUI() {
                    m.exeVersion.c_str(),
                    DllStateLabel(m.dllState),
                    running ? L"Ableton Live is RUNNING (close it before installing/uninstalling)" : L"Ready");
-        EnableWindow(g_btnInstall, (m.dllState != DllState::OtherVersionDll) ? TRUE : FALSE);
-        EnableWindow(g_btnUninst, (m.dllState == DllState::InstalledAZLB) ? TRUE : FALSE);
-        SetWindowTextW(g_btnInstall, (m.dllState == DllState::InstalledAZLB) ? L"Update Mod" : L"Install Mod");
+        EnableWindow(g_btnInstall, (m.dllState != DllState::OtherAvrtDll) ? TRUE : FALSE);
+        EnableWindow(g_btnUninst, (m.dllState == DllState::InstalledAZLB || m.dllState == DllState::LegacyVersionDll) ? TRUE : FALSE);
+        SetWindowTextW(g_btnInstall, (m.dllState == DllState::InstalledAZLB || m.dllState == DllState::LegacyVersionDll) ? L"Update Mod" : L"Install Mod");
     }
     SetWindowTextW(g_lblStatus, msg);
 }
@@ -409,8 +430,8 @@ void DoInstall(HWND hwnd) {
         return;
     }
 
-    if (InspectDllState(dir) == DllState::OtherVersionDll) {
-        MessageBoxW(hwnd, L"An unknown third-party version.dll already exists in this folder.\nRefusing to overwrite it.",
+    if (InspectDllState(dir) == DllState::OtherAvrtDll) {
+        MessageBoxW(hwnd, L"An unknown third-party avrt.dll already exists in this folder.\nRefusing to overwrite it.",
                     L"Safety Check", MB_OK | MB_ICONERROR);
         return;
     }
@@ -419,27 +440,37 @@ void DoInstall(HWND hwnd) {
     DWORD srcSize = 0;
     if (!ValidateSourceDll(srcPath, &srcSize)) {
         MessageBoxW(hwnd,
-                    L"Could not find a valid version.dll next to AZLB-Installer.exe.\n\nPlease extract the full ZIP archive so version.dll and AZLB-Installer.exe are in the same folder.",
-                    L"Missing version.dll", MB_OK | MB_ICONERROR);
+                    L"Could not find a valid avrt.dll next to AZLB-Installer.exe.\n\nPlease extract the full ZIP archive so avrt.dll and AZLB-Installer.exe are in the same folder.",
+                    L"Missing avrt.dll", MB_OK | MB_ICONERROR);
         return;
     }
 
-    const std::wstring dstPath = dir + L"\\version.dll";
+    const std::wstring dstPath = dir + L"\\avrt.dll";
     if (!CopyFileW(srcPath.c_str(), dstPath.c_str(), FALSE)) {
         DWORD err = GetLastError();
         if (err == ERROR_ACCESS_DENIED) {
             PromptAdminRelaunch(hwnd);
         } else {
             wchar_t errMsg[256] = {};
-            swprintf_s(errMsg, L"Failed to copy version.dll to %s (error %lu).", dstPath.c_str(), err);
+            swprintf_s(errMsg, L"Failed to copy avrt.dll to %s (error %lu).", dstPath.c_str(), err);
             MessageBoxW(hwnd, errMsg, L"Install Failed", MB_OK | MB_ICONERROR);
         }
         return;
     }
 
+    bool removedLegacy = false;
+    if (HasLegacyAzlbVersionDll(dir)) {
+        const std::wstring legacyPath = dir + L"\\version.dll";
+        if (DeleteFileW(legacyPath.c_str())) {
+            removedLegacy = true;
+        }
+    }
+
     UpdateStatusUI();
     MessageBoxW(hwnd,
-                L"Installed successfully!\n\nLaunch Ableton Live and use 'ZLB: Smart FL' in the top menu bar (or Ctrl+Alt+Shift+L) to switch modes.",
+                removedLegacy
+                    ? L"Updated and migrated from legacy version.dll to avrt.dll!\n\nLaunch Ableton Live and use 'ZLB: Smart FL' in the top menu bar (or Ctrl+Alt+Shift+L) to switch modes."
+                    : L"Installed successfully!\n\nLaunch Ableton Live and use 'ZLB: Smart FL' in the top menu bar (or Ctrl+Alt+Shift+L) to switch modes.",
                 L"Ableton Zero-Latency Bypass", MB_OK | MB_ICONINFORMATION);
 }
 
@@ -453,24 +484,43 @@ void DoUninstall(HWND hwnd) {
         return;
     }
 
-    if (InspectDllState(dir) != DllState::InstalledAZLB) {
+    const DllState st = InspectDllState(dir);
+    const bool hasLegacy = HasLegacyAzlbVersionDll(dir);
+    if (st != DllState::InstalledAZLB && !hasLegacy) {
         MessageBoxW(hwnd, L"Ableton Zero-Latency Bypass is not installed in this folder.",
                     L"Uninstall", MB_OK | MB_ICONINFORMATION);
         UpdateStatusUI();
         return;
     }
 
-    const std::wstring dstPath = dir + L"\\version.dll";
-    if (!DeleteFileW(dstPath.c_str())) {
-        DWORD err = GetLastError();
-        if (err == ERROR_ACCESS_DENIED) {
-            PromptAdminRelaunch(hwnd);
-        } else {
-            wchar_t errMsg[256] = {};
-            swprintf_s(errMsg, L"Failed to remove %s (error %lu).", dstPath.c_str(), err);
-            MessageBoxW(hwnd, errMsg, L"Uninstall Failed", MB_OK | MB_ICONERROR);
+    if (st == DllState::InstalledAZLB) {
+        const std::wstring dstPath = dir + L"\\avrt.dll";
+        if (!DeleteFileW(dstPath.c_str())) {
+            DWORD err = GetLastError();
+            if (err == ERROR_ACCESS_DENIED) {
+                PromptAdminRelaunch(hwnd);
+            } else {
+                wchar_t errMsg[256] = {};
+                swprintf_s(errMsg, L"Failed to remove %s (error %lu).", dstPath.c_str(), err);
+                MessageBoxW(hwnd, errMsg, L"Uninstall Failed", MB_OK | MB_ICONERROR);
+            }
+            return;
         }
-        return;
+    }
+
+    if (hasLegacy) {
+        const std::wstring legacyPath = dir + L"\\version.dll";
+        if (!DeleteFileW(legacyPath.c_str())) {
+            DWORD err = GetLastError();
+            if (err == ERROR_ACCESS_DENIED) {
+                PromptAdminRelaunch(hwnd);
+            } else {
+                wchar_t errMsg[256] = {};
+                swprintf_s(errMsg, L"Failed to remove legacy %s (error %lu).", legacyPath.c_str(), err);
+                MessageBoxW(hwnd, errMsg, L"Uninstall Failed", MB_OK | MB_ICONERROR);
+            }
+            return;
+        }
     }
 
     UpdateStatusUI();
@@ -535,7 +585,7 @@ LRESULT CALLBACK InstallerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
 
             auto setFont = [](HWND h, HFONT f) { SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE); };
 
-            HWND hTitle = CreateWindowW(L"STATIC", L"Ableton Zero-Latency Bypass (Live 12 & 13 Beta x64)",
+            HWND hTitle = CreateWindowW(L"STATIC", L"Ableton Zero-Latency Bypass (Live 12 & 13 x64 — Dynamic)",
                                         WS_CHILD | WS_VISIBLE, 18, 16, 480, 24, hwnd, nullptr, nullptr, nullptr);
             setFont(hTitle, g_fontBold);
 
@@ -644,7 +694,7 @@ int RunDetectSelfTest() {
     const std::wstring srcPath = GetSourceDllPath();
     DWORD dllSize = 0;
     bool hasSideBySide = ValidateSourceDll(srcPath, &dllSize);
-    std::printf("Side-by-side version.dll (%ls): %s (%lu bytes)\n",
+    std::printf("Side-by-side avrt.dll (%ls): %s (%lu bytes)\n",
                 srcPath.c_str(), hasSideBySide ? "OK" : "MISSING", dllSize);
     return (hasSideBySide && !list.empty()) ? 0 : 1;
 }

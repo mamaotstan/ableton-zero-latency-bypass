@@ -1,6 +1,7 @@
 #include "pdc_mod.h"
 #include "hook.h"
 #include "menu_ui.h"
+#include "resolver.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -14,70 +15,20 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace azlb {
 
 namespace {
 
-// Verified AOB signatures shared across Ableton Live 12.3.5, 12.4.25, & 13.0b25 (x64)
-constexpr const char* kSigDisconnectModel =
-    "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 50 48 8B A9 38 01 00 00 48 8D B1 A8 00";
-constexpr size_t kPrologueDisconnectModel = 15;
-
-constexpr const char* kSigNeedsUpdate =
-    "48 89 5C 24 08 57 48 83 EC 20 80 B9 42 01 00 00 00 75 ?? 80 B9 43 01 00 00 00 75 ?? 48 83 B9 48";
-constexpr size_t kPrologueNeedsUpdate = 17;
-
-constexpr const char* kSigResetLatency =
-    "40 53 48 83 EC 20 48 8B 99 00 01 00 00 48 85 DB 74 ?? 48 8B 01 FF 90 90 01 00 00 48 8B 88 88 00";
-constexpr size_t kPrologueResetLatency = 16;
-
-// Shared struct offsets
-constexpr size_t kOffUnitDevice             = 0xA8;
-constexpr size_t kOffModuleParent           = 0x40;
-constexpr size_t kOffModuleLatNode          = 0x100;
-constexpr size_t kOffLatNodeOwnLatency      = 0x5C;
-constexpr size_t kOffLatNodeEffLatency      = 0x60;
-constexpr size_t kOffSolverNeedsLatencyCalc = 0x143;
-constexpr size_t kOffPropBoolValue          = 0x68;
-
-struct DeviceOffsets {
-    size_t offIsActiveProp;
-    size_t offOnParam;
-    size_t offParamTimeable;
-    size_t offTimeableAutoState;
+enum class TriState : int {
+    No      = 0,
+    Yes     = 1,
+    Unknown = 2,
 };
 
-struct VersionProfile {
-    const char*   name;
-    const char*   sigConnectModel;
-    size_t        prologueConnectModel;
-    DeviceOffsets offsets;
-};
-
-constexpr VersionProfile kProfiles[] = {
-    {
-        "Live 12 (12.3.5)",
-        "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 48 89 91 A8 00 00 00 48 8B F9 48 8B 89 80 00 00 00",
-        15,
-        { 0x158, 0x128, 0x1E8, 0xF8 }
-    },
-    {
-        "Live 12 (12.4)",
-        "40 56 57 48 83 EC 58 48 89 91 A8 00 00 00 48 8B F1 48 8B 89 80 00 00 00 48 8B 92 28 01 00 00",
-        14,
-        { 0x158, 0x128, 0x1E8, 0xF8 }
-    },
-    {
-        "Live 13 Beta (13.0b25)",
-        "40 56 57 48 83 EC 58 48 89 91 A8 00 00 00 48 8B F1 48 8B 89 80 00 00 00 48 8B 92 08 01 00 00",
-        14,
-        { 0x138, 0x108, 0x1F0, 0xFC }
-    },
-};
-
-DeviceOffsets g_offsets = kProfiles[0].offsets;
+ResolvedOffsets g_offsets = {};
 
 struct DeviceEntry {
     void* unit         = nullptr;
@@ -220,50 +171,58 @@ void SaveConfig() {
     WritePrivateProfileStringW(L"Settings", L"LastStudioMode", buf, g_configPath);
 }
 
-// --- Device inspection ---
+// --- Fail-safe 3-state device inspection ---
 
-bool IsDeviceActive(void* device) {
-    if (!IsPlausiblePtr(device)) return true;
+TriState GetDeviceActiveState(void* device) {
+    if (!IsPlausiblePtr(device) || g_offsets.offIsActiveProp == 0 || g_offsets.offPropBoolValue == 0) {
+        return TriState::Unknown;
+    }
     void* activeProp = nullptr;
-    uint8_t isActive = 1;
     if (!SafeReadPtr(device, g_offsets.offIsActiveProp, &activeProp) || !IsPlausiblePtr(activeProp)) {
-        return true;
+        return TriState::Unknown;
     }
-    if (!SafeReadU8(activeProp, kOffPropBoolValue, &isActive)) {
-        return true;
+    uint8_t isActive = 0;
+    if (!SafeReadU8(activeProp, g_offsets.offPropBoolValue, &isActive)) {
+        return TriState::Unknown;
     }
-    return isActive != 0;
+    return isActive != 0 ? TriState::Yes : TriState::No;
 }
 
-bool IsDeviceOnAutomated(void* device) {
-    if (!IsPlausiblePtr(device)) return false;
+TriState GetDeviceOnAutomatedState(void* device) {
+    if (!IsPlausiblePtr(device) ||
+        g_offsets.offOnParam == 0 ||
+        g_offsets.offParamTimeable == 0 ||
+        g_offsets.offTimeableAutoState == 0) {
+        return TriState::Unknown;
+    }
     void* onParam = nullptr;
     if (!SafeReadPtr(device, g_offsets.offOnParam, &onParam) || !IsPlausiblePtr(onParam)) {
-        return false;
+        return TriState::Unknown;
     }
     void* timeable = nullptr;
     if (!SafeReadPtr(onParam, g_offsets.offParamTimeable, &timeable) || !IsPlausiblePtr(timeable)) {
-        return false;
+        return TriState::Unknown;
     }
     int32_t rawAuto = 0;
     if (!SafeReadI32(timeable, g_offsets.offTimeableAutoState, &rawAuto)) {
-        return false;
+        return TriState::Unknown;
     }
     const int32_t autoState = (rawAuto == -99) ? 0 : rawAuto;
-    return autoState != 0;
+    return autoState != 0 ? TriState::Yes : TriState::No;
 }
 
 bool ComputeShouldZero(void* device, BypassMode mode) {
     if (mode == BypassMode::LiveDefault || !IsPlausiblePtr(device)) {
         return false;
     }
-    if (IsDeviceActive(device)) {
+    if (GetDeviceActiveState(device) != TriState::No) {
         return false;
     }
     if (mode == BypassMode::StudioForceAll) {
         return true;
     }
-    return !IsDeviceOnAutomated(device);
+    // Fail-safe: Smart FL only zeroes when automation state is provably No.
+    return GetDeviceOnAutomatedState(device) == TriState::No;
 }
 
 void* FindDeviceForUnitUnsafe(void* unit) {
@@ -284,8 +243,8 @@ void __fastcall DetourConnectModel(void* unit, void* device) {
     if (g_stopping.load(std::memory_order_relaxed) || !unit) return;
 
     void* resolvedDevice = device;
-    if (!resolvedDevice) {
-        SafeReadPtr(unit, kOffUnitDevice, &resolvedDevice);
+    if (!resolvedDevice && g_offsets.offUnitDevice != 0) {
+        SafeReadPtr(unit, g_offsets.offUnitDevice, &resolvedDevice);
     }
 
     const BypassMode mode = GetBypassMode();
@@ -350,7 +309,9 @@ bool __fastcall DetourNeedsUpdate(void* solver) {
     ReleaseSRWLockExclusive(&g_devicesLock);
 
     if (force || stateChanged) {
-        SafeWriteU8(solver, kOffSolverNeedsLatencyCalc, 1);
+        if (g_offsets.offSolverNeedsLatencyCalc != 0) {
+            SafeWriteU8(solver, g_offsets.offSolverNeedsLatencyCalc, 1);
+        }
         g_zeroLogBudget.store(16, std::memory_order_relaxed);
         LogLine("PDC recalc triggered (force=%d, stateChanged=%d, mode=%ls, tracked=%zu)",
                 force ? 1 : 0, stateChanged ? 1 : 0, GetModeDisplayName(mode), devCount);
@@ -374,119 +335,138 @@ void __fastcall DetourResetLatency(void* module) {
     }
 
     void* latNode = nullptr;
-    if (!SafeReadPtr(module, kOffModuleLatNode, &latNode) || !IsPlausiblePtr(latNode)) {
+    if (!SafeReadPtr(module, g_offsets.offModuleLatNode, &latNode) || !IsPlausiblePtr(latNode)) {
         return;
     }
 
     int32_t effLatency = 0;
-    if (!SafeReadI32(latNode, kOffLatNodeEffLatency, &effLatency) || effLatency <= 0) {
+    if (!SafeReadI32(latNode, g_offsets.offLatNodeEffLatency, &effLatency) || effLatency <= 0) {
         return;
     }
 
     void* cur = nullptr;
-    if (!SafeReadPtr(module, kOffModuleParent, &cur)) {
+    if (!SafeReadPtr(module, g_offsets.offModuleParent, &cur)) {
         return;
     }
 
-    void* firstInactiveUnit   = nullptr;
-    void* firstInactiveDevice = nullptr;
-    bool  anyInactive         = false;
-    bool  anyInactiveAuto     = false;
+    constexpr int kMaxHops = 32;
+    void* visited[kMaxHops] = {};
+    int visitedCount = 0;
+
+    void* firstInactiveUnit      = nullptr;
+    void* firstInactiveDevice    = nullptr;
+    bool  anyInactive            = false;
+    bool  anyInactiveAutoOrUnk   = false;
+    bool  chainBroken            = false;
 
     AcquireSRWLockShared(&g_devicesLock);
-    for (int hop = 0; hop < 32 && IsPlausiblePtr(cur); ++hop) {
-        void* dev = FindDeviceForUnitUnsafe(cur);
-        if (dev && !IsDeviceActive(dev)) {
-            anyInactive = true;
-            if (!firstInactiveDevice) {
-                firstInactiveUnit   = cur;
-                firstInactiveDevice = dev;
-            }
-            if (mode == BypassMode::StudioSmartFL && IsDeviceOnAutomated(dev)) {
-                anyInactiveAuto = true;
+    for (int hop = 0; hop < kMaxHops; ++hop) {
+        if (cur == nullptr) {
+            break; // Clean root termination
+        }
+        if (!IsPlausiblePtr(cur)) {
+            chainBroken = true;
+            break;
+        }
+        for (int v = 0; v < visitedCount; ++v) {
+            if (visited[v] == cur) {
+                chainBroken = true; // Cycle detected
+                break;
             }
         }
+        if (chainBroken) break;
+        visited[visitedCount++] = cur;
+
+        void* dev = FindDeviceForUnitUnsafe(cur);
+        if (dev) {
+            const TriState activeState = GetDeviceActiveState(dev);
+            if (activeState == TriState::No) {
+                anyInactive = true;
+                if (!firstInactiveDevice) {
+                    firstInactiveUnit   = cur;
+                    firstInactiveDevice = dev;
+                }
+                if (mode == BypassMode::StudioSmartFL && GetDeviceOnAutomatedState(dev) != TriState::No) {
+                    anyInactiveAutoOrUnk = true;
+                }
+            } else if (activeState == TriState::Unknown && mode == BypassMode::StudioSmartFL) {
+                anyInactiveAutoOrUnk = true;
+            }
+        }
+
         void* next = nullptr;
-        if (!SafeReadPtr(cur, kOffModuleParent, &next) || next == cur) {
+        if (!SafeReadPtr(cur, g_offsets.offModuleParent, &next)) {
+            chainBroken = true;
+            break;
+        }
+        if (next == cur) {
+            chainBroken = true;
             break;
         }
         cur = next;
+        if (hop == kMaxHops - 1 && cur != nullptr) {
+            chainBroken = true; // Exceeded hop limit without reaching root
+        }
     }
-    const bool shouldZero = anyInactive && (mode == BypassMode::StudioForceAll || !anyInactiveAuto);
+
+    const bool shouldZero = anyInactive &&
+        (mode == BypassMode::StudioForceAll || (!anyInactiveAutoOrUnk && !chainBroken));
     ReleaseSRWLockShared(&g_devicesLock);
 
     if (shouldZero) {
-        SafeWriteI32(latNode, kOffLatNodeEffLatency, 0);
-        int32_t ownLat = 0;
-        SafeReadI32(latNode, kOffLatNodeOwnLatency, &ownLat);
-        if (g_zeroLogBudget.fetch_sub(1, std::memory_order_relaxed) > 0) {
-            LogLine("Zeroed PDC: mod=%p unit=%p dev=%p ownLatency=%d samples (eff was %d)",
-                    module, firstInactiveUnit, firstInactiveDevice, ownLat, effLatency);
+        if (SafeWriteI32(latNode, g_offsets.offLatNodeEffLatency, 0)) {
+            int32_t ownLat = 0;
+            SafeReadI32(latNode, g_offsets.offLatNodeOwnLatency, &ownLat);
+            if (g_zeroLogBudget.fetch_sub(1, std::memory_order_relaxed) > 0) {
+                LogLine("Zeroed PDC: mod=%p unit=%p dev=%p ownLatency=%d samples (eff was %d)",
+                        module, firstInactiveUnit, firstInactiveDevice, ownLat, effLatency);
+            }
         }
     }
 }
 
 bool InstallAllHooks() {
-    const VersionProfile* matchedProfile = nullptr;
-    void* connectAddr = nullptr;
-
-    for (const auto& prof : kProfiles) {
-        size_t matches = 0;
-        void* addr = FindUniquePatternInText(prof.sigConnectModel, &matches, true);
-        if (addr) {
-            matchedProfile = &prof;
-            connectAddr    = addr;
-            break;
-        }
-    }
-
-    if (!matchedProfile || !connectAddr) {
-        LogLine("ERROR: No matching Ableton Live profile found for ADeviceUnit::ConnectModel");
+    HMODULE hMain = GetModuleHandleW(nullptr);
+    PeImageView img;
+    if (!PeImageView::FromLoadedModule(hMain, img)) {
+        LogLine("ERROR: Failed to parse loaded Ableton Live PE64 image");
         return false;
     }
 
-    g_offsets = matchedProfile->offsets;
-    LogLine("Matched Ableton profile: %s", matchedProfile->name);
+    ResolvedTargets resolved;
+    std::string diag;
+    if (!ResolveAbletonTargets(img, resolved, diag)) {
+        LogLine("ERROR: %s", diag.c_str());
+        return false;
+    }
+
+    g_offsets = resolved.offsets;
+    LogLine("%s", diag.c_str());
+
+    const uintptr_t baseAddr = reinterpret_cast<uintptr_t>(hMain);
 
     struct TargetSpec {
         const char* name;
-        const char* sig;
-        size_t      prologueLen;
+        uint32_t    rva;
         InlineHook* hook;
         void*       detour;
         void**      origOut;
     };
 
     TargetSpec specs[] = {
-        { "ADeviceUnit::ConnectModel",      matchedProfile->sigConnectModel, matchedProfile->prologueConnectModel, &g_hookConnect,      reinterpret_cast<void*>(&DetourConnectModel),    reinterpret_cast<void**>(&g_origConnect) },
-        { "ADeviceUnit::DisconnectModel",   kSigDisconnectModel,             kPrologueDisconnectModel,             &g_hookDisconnect,   reinterpret_cast<void*>(&DetourDisconnectModel), reinterpret_cast<void**>(&g_origDisconnect) },
-        { "APdcSolver::NeedsUpdate",        kSigNeedsUpdate,                 kPrologueNeedsUpdate,                 &g_hookNeedsUpdate,  reinterpret_cast<void*>(&DetourNeedsUpdate),     reinterpret_cast<void**>(&g_origNeedsUpdate) },
-        { "AModule::ResetLatencyForSolver", kSigResetLatency,                kPrologueResetLatency,                &g_hookResetLatency, reinterpret_cast<void*>(&DetourResetLatency),    reinterpret_cast<void**>(&g_origResetLatency) },
+        { "ADeviceUnit::ConnectModel",      resolved.rvaConnectModel,    &g_hookConnect,      reinterpret_cast<void*>(&DetourConnectModel),    reinterpret_cast<void**>(&g_origConnect) },
+        { "ADeviceUnit::DisconnectModel",   resolved.rvaDisconnectModel, &g_hookDisconnect,   reinterpret_cast<void*>(&DetourDisconnectModel), reinterpret_cast<void**>(&g_origDisconnect) },
+        { "APdcSolver::NeedsUpdate",        resolved.rvaNeedsUpdate,     &g_hookNeedsUpdate,  reinterpret_cast<void*>(&DetourNeedsUpdate),     reinterpret_cast<void**>(&g_origNeedsUpdate) },
+        { "AModule::ResetLatencyForSolver", resolved.rvaResetLatency,    &g_hookResetLatency, reinterpret_cast<void*>(&DetourResetLatency),    reinterpret_cast<void**>(&g_origResetLatency) },
     };
 
     constexpr size_t kNumSpecs = sizeof(specs) / sizeof(specs[0]);
-    void* addrs[kNumSpecs] = {};
-    addrs[0] = connectAddr;
-
-    // Phase 1: Verify remaining AOB signatures match uniquely before patching anything.
-    for (size_t i = 1; i < kNumSpecs; ++i) {
-        size_t matches = 0;
-        addrs[i] = FindUniquePatternInText(specs[i].sig, &matches, true);
-        if (!addrs[i]) {
-            LogLine("ERROR: AOB scan failed for %s (matches=%zu)", specs[i].name, matches);
-            return false;
-        }
-    }
-
-    // Phase 2: Install hooks atomically (roll back all if any fails).
-    const uintptr_t baseAddr = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     size_t installedCount = 0;
 
     for (size_t i = 0; i < kNumSpecs; ++i) {
-        const uintptr_t rva = reinterpret_cast<uintptr_t>(addrs[i]) - baseAddr;
-        if (!InstallInlineHook(*specs[i].hook, addrs[i], specs[i].detour, specs[i].prologueLen, specs[i].origOut)) {
-            LogLine("ERROR: InstallInlineHook failed for %s @ RVA 0x%llX",
-                    specs[i].name, static_cast<unsigned long long>(rva));
+        void* targetAddr = reinterpret_cast<void*>(baseAddr + specs[i].rva);
+        if (!InstallInlineHook(*specs[i].hook, targetAddr, specs[i].detour, specs[i].origOut)) {
+            LogLine("ERROR: InstallInlineHook failed for %s @ RVA 0x%X", specs[i].name, specs[i].rva);
             for (size_t r = installedCount; r > 0; --r) {
                 RemoveInlineHook(*specs[r - 1].hook);
                 *specs[r - 1].origOut = nullptr;
@@ -494,7 +474,8 @@ bool InstallAllHooks() {
             return false;
         }
         ++installedCount;
-        LogLine("Hooked %s @ %p (RVA 0x%llX)", specs[i].name, addrs[i], static_cast<unsigned long long>(rva));
+        LogLine("Hooked %s @ %p (RVA 0x%X, prologue=%zu bytes)",
+                specs[i].name, targetAddr, specs[i].rva, specs[i].hook->prologueLen);
     }
 
     return true;
@@ -585,7 +566,7 @@ void StartMod() {
 
     wchar_t exePath[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-    LogLine("=== AbletonZeroLatencyBypass starting (PID=%lu, exe=%ls) ===",
+    LogLine("=== AbletonZeroLatencyBypass v0.3.0 starting (PID=%lu, exe=%ls) ===",
             GetCurrentProcessId(), exePath);
     LogLine("Loaded config: mode=%ls", GetModeDisplayName(GetBypassMode()));
 

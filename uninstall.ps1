@@ -3,21 +3,31 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$DstDll = Join-Path $AbletonProgramDir "version.dll"
+$DstDll = Join-Path $AbletonProgramDir "avrt.dll"
+$LegacyDll = Join-Path $AbletonProgramDir "version.dll"
 
 $running = Get-Process | Where-Object { $_.ProcessName -like "Ableton Live*" }
 if ($running) {
     throw "Ableton Live is currently running. Please close Ableton Live first, then re-run .\uninstall.ps1."
 }
 
-if (Test-Path $DstDll) {
-    $bytes = [System.IO.File]::ReadAllBytes($DstDll)
-    $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
-    if ($ascii -notmatch "AbletonZeroLatencyBypass") {
-        throw "Refusing to delete $DstDll because it does not appear to be AbletonZeroLatencyBypass."
+$removedAny = $false
+foreach ($path in @($DstDll, $LegacyDll)) {
+    if (Test-Path $path) {
+        $bytes = [System.IO.File]::ReadAllBytes($path)
+        $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
+        if ($ascii -notmatch "AbletonZeroLatencyBypass") {
+            if ($path -eq $DstDll) {
+                throw "Refusing to delete $path because it does not appear to be AbletonZeroLatencyBypass."
+            }
+            continue
+        }
+        Remove-Item -Path $path -Force
+        Write-Host "Uninstalled $path"
+        $removedAny = $true
     }
-    Remove-Item -Path $DstDll -Force
-    Write-Host "Uninstalled $DstDll"
-} else {
-    Write-Host "Nothing to uninstall ($DstDll not present)."
+}
+
+if (-not $removedAny) {
+    Write-Host "Nothing to uninstall (AZLB DLL not present in $AbletonProgramDir)."
 }

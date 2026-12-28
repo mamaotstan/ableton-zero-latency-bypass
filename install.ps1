@@ -4,8 +4,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$SrcDll = Join-Path $Root "build\version.dll"
-$DstDll = Join-Path $AbletonProgramDir "version.dll"
+$SrcDll = Join-Path $Root "build\avrt.dll"
+$DstDll = Join-Path $AbletonProgramDir "avrt.dll"
+$LegacyDll = Join-Path $AbletonProgramDir "version.dll"
 
 if (-not (Test-Path $SrcDll)) {
     throw "Built DLL not found at $SrcDll. Run .\build.ps1 first."
@@ -29,3 +30,12 @@ if (Test-Path $DstDll) {
 
 Copy-Item -Path $SrcDll -Destination $DstDll -Force
 Write-Host "Installed $DstDll"
+
+if (Test-Path $LegacyDll) {
+    $bytes = [System.IO.File]::ReadAllBytes($LegacyDll)
+    $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
+    if ($ascii -match "AbletonZeroLatencyBypass") {
+        Remove-Item -Path $LegacyDll -Force
+        Write-Host "Removed legacy AZLB $LegacyDll"
+    }
+}

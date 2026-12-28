@@ -13,10 +13,10 @@ In Ableton Live, turning off a plugin via its yellow `Device On` button keeps it
 ## Download & 1-Click Install
 
 1. Close Ableton Live.
-2. Download **`AZLB-v0.2.1-win64.zip`** from the **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** and extract both `AZLB-Installer.exe` and `version.dll` into a folder.
-3. Run `AZLB-Installer.exe` — it automatically finds your Ableton Live installation (`ProgramData`, `Program Files`, and Windows Registry) and lets you **Install / Update** or **Uninstall** in one click.
+2. Download **`AZLB-v0.3.0-win64.zip`** from the **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** and extract both `AZLB-Installer.exe` and `avrt.dll` into a folder.
+3. Run `AZLB-Installer.exe` — it automatically finds your Ableton Live installation (`ProgramData`, `Program Files`, and Windows Registry) and lets you **Install / Update** or **Uninstall** in one click (automatically removing any legacy AZLB `version.dll` from v0.2.x).
 
-> **Open-Source Transparency & SmartScreen:** The installer does **not** embed or unpack any hidden binaries — `version.dll` sits right next to `AZLB-Installer.exe` in the ZIP and is simply copied via `CopyFileW`. All builds are also compiled transparently via [GitHub Actions](.github/workflows/build.yml) from the source in this repository. Because community binaries are unsigned, Windows SmartScreen may still prompt on first launch; you can verify SHA-256 hashes or build from source with `.\build.ps1`.
+> **Open-Source Transparency & SmartScreen:** The installer does **not** embed or unpack any hidden binaries — `avrt.dll` sits right next to `AZLB-Installer.exe` in the ZIP and is simply copied via `CopyFileW`. All builds are also compiled transparently via [GitHub Actions](.github/workflows/build.yml) from the source in this repository. Because community binaries are unsigned, Windows SmartScreen may still prompt on first launch; you can verify SHA-256 hashes or build from source with `.\build.ps1`.
 
 ---
 
@@ -36,19 +36,19 @@ A native **`ZLB: ...`** menu appears directly in Ableton Live's top menu bar (ne
 
 ## How It Works
 
-Instead of wrapping plugins or modifying `Ableton Live 12 Suite.exe` on disk, `AZLB-Installer.exe` places a lightweight `version.dll` proxy beside the executable:
+Instead of wrapping plugins or modifying `Ableton Live 12 Suite.exe` on disk, `AZLB-Installer.exe` places a lightweight `avrt.dll` proxy beside the executable:
 
-1. **Pure Passthrough for Helpers:** Only activates inside `Ableton Live*.exe`; helper tools in the same folder (`Push3.exe`, `InstallHelper.exe`, etc.) pass straight through to `System32\version.dll`.
-2. **In-Memory AOB Hooks with Atomic Rollback:** Scans `.text` at startup for `ADeviceUnit::ConnectModel`, `ADeviceUnit::DisconnectModel`, `APdcSolver::NeedsUpdate`, and `AModule::ResetLatencyForSolver`. If any signature does not match uniquely (e.g., on an untested Live version), it aborts cleanly with zero patches applied.
-3. **Preserves `ownLatency`:** When a device is turned off, only the solver's effective latency (`+0x60`) is zeroed — the device's true `ownLatency` (`+0x5c`) is never overwritten, so turning the plugin back on (or switching to Concert Mode) lets Ableton's native solver restore exact sample-accurate compensation across all tracks, groups, and sends.
+1. **Pure Passthrough for Helpers & Shim Immunity:** Only activates inside `Ableton Live*.exe`; helper tools in the same folder (`Push3.exe`, `InstallHelper.exe`, etc.) pass straight through to `System32\avrt.dll`. Using `avrt.dll` instead of `version.dll` also ensures AZLB loads even when Windows compatibility shims (`AcLayers.DLL` / `AcGenral.DLL`) are active (e.g., Run as Administrator, DPI overrides, or third-party launchers).
+2. **Profile-Free Dynamic Resolution (RTTI + `.pdata` + LOM):** At startup, AZLB resolves all 4 target functions and all 11 struct offsets directly from the running executable — using MSVC RTTI vtables (`ADeviceUnit`, cross-checked with `ADevicePowerSwitch`, `AModule`, and `ABoolModule`), `.pdata` unwind bounds (filtering chained entries), Boost.Python LOM property getters (`is_active`, `automation_state`), and offset-independent structural analysis (`NeedsUpdate`). A built-in x64 instruction decoder computes safe prologue lengths dynamically and relocates RIP-relative instructions when needed. If anything is ambiguous or fails validation, it aborts cleanly with zero patches applied.
+3. **Fail-Safe Smart FL & Preserved `ownLatency`:** Device active/automation checks use 3-state logic (`Yes / No / Unknown`), and parent-chain traversal detects cycles or unexpected truncation — so in `Smart FL` mode any unreadable state leaves compensation untouched. When a device is safely zeroed, only effective latency is cleared; `ownLatency` is never overwritten.
 
 ---
 
 ## Supported Versions
 
-- **Live 12.4** — v0.2.1 adds detection for 12.4.17 Suite and 12.4.25b3/b4. The mod was tested in Live on 12.4.17 (native Limiter) and 12.4.25b4; b3 was checked for matching signatures only. Thanks to [@TALE5](https://github.com/TALE5) for [PR #2](https://github.com/mamaotstan/ableton-zero-latency-bypass/pull/2) and beta testing!
-- **Live 12.3.5 and Live 13 Beta 13.0b25** — both profiles from v0.2.0 are unchanged. One `version.dll` covers all listed versions on Windows x64.
-- Safe passthrough fallback if a future Ableton update alters the scanned functions.
+- **Dynamic, profile-free support for Ableton Live 12 & 13 (Windows x64)** — one universal `avrt.dll` resolves hooks and struct offsets at startup without hardcoded version profiles.
+- Verified with the dynamic resolver on **Live 12.3.5**, **Live 12.4.17**, and **Live 13 Beta (13.0b25)**.
+- Safe passthrough fallback if a future Ableton update alters the resolved structures or methods.
 
 ---
 
@@ -61,10 +61,12 @@ Requires **Visual Studio Build Tools / MSVC (x64)** and **Windows 10/11 SDK**:
 ```
 
 Outputs:
-- `build\version.dll` — the proxy mod DLL
-- `build\smoke_test.exe` — verifies all `version.dll` forwarding exports
+- `build\avrt.dll` — the proxy mod DLL
+- `build\smoke_test.exe` — verifies all 20 `avrt.dll` forwarding exports
+- `build\pdc_test.exe` — verifies PDC modes and 3-state fail-safe logic on synthetic devices
+- `build\resolver_test.exe` — verifies x64 decoder, negative PE handling, and (with EXE args) live binary resolution
 - `build\AZLB-Installer.exe` — standalone GUI installer
-- `build\AZLB-v0.2.1-win64.zip` — release archive containing `AZLB-Installer.exe` and `version.dll`
+- `build\AZLB-v0.3.0-win64.zip` — release archive containing `AZLB-Installer.exe` and `avrt.dll`
 
 CLI install/uninstall scripts are also available:
 ```powershell
@@ -76,10 +78,10 @@ CLI install/uninstall scripts are also available:
 
 ## Verify your download
 
-Compare the ZIP's SHA-256 with the checksum on the [v0.2.1 release page](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/tag/v0.2.1):
+Compare the ZIP's SHA-256 with the checksum on the [v0.3.0 release page](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/tag/v0.3.0):
 
 ```powershell
-Get-FileHash .\AZLB-v0.2.1-win64.zip -Algorithm SHA256
+Get-FileHash .\AZLB-v0.3.0-win64.zip -Algorithm SHA256
 ```
 
 ---

@@ -13,10 +13,10 @@
 ## Скачивание и установка в 1 клик
 
 1. Закройте Ableton Live.
-2. Скачайте **`AZLB-v0.2.1-win64.zip`** со страницы **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** и распакуйте оба файла (`AZLB-Installer.exe` и `version.dll`) в одну папку.
-3. Запустите `AZLB-Installer.exe` — установщик сам найдёт ваш Ableton Live (`ProgramData`, `Program Files`, реестр Windows) и позволит установить, обновить или удалить мод одной кнопкой.
+2. Скачайте **`AZLB-v0.3.0-win64.zip`** со страницы **[Latest Release](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/latest)** и распакуйте оба файла (`AZLB-Installer.exe` и `avrt.dll`) в одну папку.
+3. Запустите `AZLB-Installer.exe` — установщик сам найдёт ваш Ableton Live (`ProgramData`, `Program Files`, реестр Windows) и позволит установить, обновить или удалить мод одной кнопкой (при обновлении старая `version.dll` от v0.2.x удаляется автоматически).
 
-> **Прозрачность и SmartScreen:** установщик **не** содержит вшитых бинарников и ничего не распаковывает — `version.dll` лежит рядом в открытую и копируется обычным `CopyFileW`. Бинарники также прозрачно собираются через [GitHub Actions](.github/workflows/build.yml) прямо из исходников этого репозитория. Поскольку у community-сборок нет платной цифровой подписи, Windows SmartScreen может показать предупреждение при первом запуске — можно сверить SHA-256 хэши или собрать всё самостоятельно через `.\build.ps1`.
+> **Прозрачность и SmartScreen:** установщик **не** содержит вшитых бинарников и ничего не распаковывает — `avrt.dll` лежит рядом в открытую и копируется обычным `CopyFileW`. Бинарники также прозрачно собираются через [GitHub Actions](.github/workflows/build.yml) прямо из исходников этого репозитория. Поскольку у community-сборок нет платной цифровой подписи, Windows SmartScreen может показать предупреждение при первом запуске — можно сверить SHA-256 хэши или собрать всё самостоятельно через `.\build.ps1`.
 
 ---
 
@@ -36,19 +36,19 @@
 
 ## Как это устроено внутри
 
-Мод не использует обёртки вокруг VST и не меняет `.exe`/`.dll` Ableton на диске — `AZLB-Installer.exe` кладёт рядом лёгкую прокси-библиотеку `version.dll`:
+Мод не использует обёртки вокруг VST и не меняет `.exe`/`.dll` Ableton на диске — `AZLB-Installer.exe` кладёт рядом лёгкую прокси-библиотеку `avrt.dll`:
 
-1. **Безопасный фильтр процессов:** мод активируется только внутри `Ableton Live*.exe`; служебные утилиты в той же папке (`Push3.exe`, `InstallHelper.exe` и т.д.) работают как чистый passthrough к системной `version.dll`.
-2. **AOB-сканирование с откатом:** при старте мод ищет в секции `.text` четыре функции (`ADeviceUnit::ConnectModel`, `ADeviceUnit::DisconnectModel`, `APdcSolver::NeedsUpdate`, `AModule::ResetLatencyForSolver`). Если в новой/другой версии Live сигнатура не нашлась однозначно, мод не ставит ни одного хука и работает вхолостую.
-3. **Сохранность `ownLatency`:** для выключенных устройств обнуляется только рабочая задержка в графе солвера (`+0x60`), а реальная задержка плагина (`ownLatency` `+0x5c`) остаётся нетронутой. При включении плагина или переходе в Concert Mode штатный солвер Ableton сам восстанавливает точный синхрон по всем трекам, группам и посылам.
+1. **Безопасный фильтр и защита от совместимости Windows:** мод активируется только внутри `Ableton Live*.exe`; служебные утилиты в той же папке (`Push3.exe`, `InstallHelper.exe` и т.д.) работают как чистый passthrough к системной `avrt.dll`. Переход с `version.dll` на `avrt.dll` решает проблему, когда слои совместимости Windows (`AcLayers.DLL` / `AcGenral.DLL` при запуске от админа, с DPI-оверрайдом или из сторонних лаунчеров) предзагружают системную `System32\VERSION.dll` раньше импортов Ableton.
+2. **Динамический резолвер без профилей версий (RTTI + `.pdata` + LOM):** при запуске AZLB сам находит все 4 целевые функции и все 11 смещений структур прямо в загруженном EXE — через MSVC RTTI vtable (`ADeviceUnit` с кросс-проверкой `ADevicePowerSwitch`, `AModule`, `ABoolModule`), `.pdata` (с фильтрацией chained-записей), Boost.Python LOM-геттеры (`is_active`, `automation_state`) и структурный скан `NeedsUpdate`. Встроенный x64-декодер автоматически вычисляет безопасную длину пролога и релоцирует RIP-relative инструкции. При любой неоднозначности мод безопасно откатывается в passthrough.
+3. **Fail-safe `Smart FL` и сохранность `ownLatency`:** проверки активности и автоматизации работают в трёх состояниях (`Yes / No / Unknown`), а обход цепочки родителей детектирует циклы и обрывы — при неизвестном состоянии `Smart FL` не обнуляет задержку. При обнулении `ownLatency` не перезаписывается.
 
 ---
 
 ## Поддерживаемые версии
 
-- **Live 12.4** — в v0.2.1 добавлено распознавание 12.4.17 Suite и 12.4.25b3/b4. Работу мода проверяли на 12.4.17 (нативный Limiter) и 12.4.25b4; для b3 подтверждено только совпадение сигнатур. Спасибо [@TALE5](https://github.com/TALE5) за [PR #2](https://github.com/mamaotstan/ableton-zero-latency-bypass/pull/2) и тестирование бета-версий!
-- **Live 12.3.5 и Live 13 Beta 13.0b25** — сохранены профили из v0.2.0. Для всех версий используется одна `version.dll` (Windows x64).
-- При несовпадении сигнатур в других версиях срабатывает безопасный откат в passthrough-режим.
+- **Динамическая поддержка Ableton Live 12 и 13 (Windows x64) без профилей версий** — одна универсальная `avrt.dll` определяет хуки и смещения структур при запуске.
+- Проверено динамическим резолвером на **Live 12.3.5**, **Live 12.4.17** и **Live 13 Beta (13.0b25)**.
+- При несовпадении структур в будущих версиях срабатывает безопасный откат в passthrough-режим.
 
 ---
 
@@ -61,10 +61,12 @@
 ```
 
 Результаты сборки:
-- `build\version.dll` — прокси-DLL мода
-- `build\smoke_test.exe` — автотест проброса экспортов `version.dll`
+- `build\avrt.dll` — прокси-DLL мода
+- `build\smoke_test.exe` — автотест проброса всех 20 экспортов `avrt.dll`
+- `build\pdc_test.exe` — автотест режимов PDC и 3-state fail-safe логики
+- `build\resolver_test.exe` — автотест x64-декодера, негативных PE-кейсов и (с путями к EXE) динамического резолвера
 - `build\AZLB-Installer.exe` — автономный GUI-установщик
-- `build\AZLB-v0.2.1-win64.zip` — релизный архив (`AZLB-Installer.exe` + `version.dll`)
+- `build\AZLB-v0.3.0-win64.zip` — релизный архив (`AZLB-Installer.exe` + `avrt.dll`)
 
 Также доступны консольные скрипты:
 ```powershell
@@ -76,10 +78,10 @@
 
 ## Проверка файлов
 
-Сравните SHA-256 скачанного архива с суммой на [странице релиза v0.2.1](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/tag/v0.2.1):
+Сравните SHA-256 скачанного архива с суммой на [странице релиза v0.3.0](https://github.com/mamaotstan/ableton-zero-latency-bypass/releases/tag/v0.3.0):
 
 ```powershell
-Get-FileHash .\AZLB-v0.2.1-win64.zip -Algorithm SHA256
+Get-FileHash .\AZLB-v0.3.0-win64.zip -Algorithm SHA256
 ```
 
 ---
